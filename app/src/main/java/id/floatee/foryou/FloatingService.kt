@@ -1,0 +1,583 @@
+package id.floatee.foryou
+
+import android.animation.ValueAnimator
+import android.annotation.SuppressLint
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.Point
+import android.graphics.drawable.Icon
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.view.ContextThemeWrapper
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewConfiguration
+import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
+import android.view.animation.OvershootInterpolator
+import android.widget.LinearLayout
+import java.util.Locale
+import kotlin.math.max
+
+/** Panel melayang: gelembung "Niel" + kartu fitur. Berjalan di atas aplikasi lain. */
+class FloatingService : Service(), PanelCard.Callbacks {
+
+    companion object {
+        @Volatile
+        var instance: FloatingService? = null
+
+        const val ACTION_STOP = "id.floatee.foryou.STOP_PANEL"
+        private const val CHANNEL = "floatee_panel"
+        private const val NOTIF_ID = 1
+    }
+
+    private val handler = Handler(Looper.getMainLooper())
+    private lateinit var wm: WindowManager
+    private lateinit var ui: Context
+    private lateinit var root: LinearLayout
+    private lateinit var bubble: BubbleView
+    private lateinit var card: PanelCard
+    private lateinit var lp: WindowManager.LayoutParams
+
+    private var d = 1f
+    private var bubbleSize = 0
+    private var cardW = 0
+    private var gap = 0
+    private var margin = 0
+    private var cardH = 0
+    private var screen = Point()
+
+    private var attached = false
+    private var expanded = false
+    private var collapsing = false
+    private var side = 1 // 1: gelembung di kanan kartu, -1: di kiri
+    private var yBeforeExpand = 0
+    private var movedWhileExpanded = false
+    private var posAnim: ValueAnimator? = null
+
+    private var browser: BrowserWindow? = null
+    private var crop: CropOverlay? = null
+    private var result: ResultOverlay? = null
+    private var pending: (() -> Unit)? = null
+
+    private val fade = Runnable {
+        if (!expanded) bubble.animate().alpha(0.55f).setDuration(400).start()
+    }
+
+    private val ticker = object : Runnable {
+        override fun run() {
+            val cs = CaptureService.instance
+            if (cs != null && cs.recording) {
+                val s = cs.recordingSeconds()
+                card.setRecording(true, String.format(Locale.US, "Stop %d:%02d", s / 60, s % 60))
+                handler.postDelayed(this, 1000)
+            }
+        }
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        instance = this
+        d = resources.displayMetrics.density
+        bubbleSize = (56 * d).toInt()
+        cardW = (252 * d).toInt()
+        gap = (8 * d).toInt()
+        margin = (6 * d).toInt()
+        wm = getSystemService(WindowManager::class.java)
+        ui = ContextThemeWrapper(this, R.style.Theme_Floatee)
+        screen = U.realSize(this)
+
+        startAsForeground()
+        buildPanel()
+        attachPanel()
+        scheduleFade()
+
+        CaptureService.onRecordingChanged = { rec -> onRecordingChanged(rec) }
+        CaptureService.onEnded = {
+            pending = null
+            attachPanel()
+        }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) stopSelf()
+        return START_NOT_STICKY
+    }
+
+    private fun startAsForeground() {
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(
+            NotificationChannel(CHANNEL, "Panel Floatee", NotificationManager.IMPORTANCE_LOW)
+        )
+        val open = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val stop = PendingIntent.getService(
+            this, 2,
+            Intent(this, FloatingService::class.java).setAction(ACTION_STOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val n = Notification.Builder(this, CHANNEL)
+            .setSmallIcon(R.drawable.ic_stat)
+            .setContentTitle("Floatee for You aktif")
+            .setContentText("Ketuk \"Niel\" untuk membuka panel")
+            .setContentIntent(open)
+            .setOngoing(true)
+            .addAction(
+                Notification.Action.Builder(Icon.createWithResource(this, R.drawable.ic_stat), "Tutup", stop).build()
+            )
+            .build()
+        if (Build.VERSION.SDK_INT >= 34) {
+            startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        } else {
+            startForeground(NOTIF_ID, n)
+        }
+    }
+
+    /* ------------------------------------------------------------------ */
+    /*  Panel                                                              */
+    /* ------------------------------------------------------------------ */
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun buildPanel() {
+        bubble = BubbleView(ui)
+        card = PanelCard(ui, this)
+        root = LinearLayout(ui).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(bubble, LinearLayout.LayoutParams(bubbleSize, bubbleSize).apply {
+            gravity = Gravity.END
+        })
+        root.addView(card, LinearLayout.LayoutParams(cardW, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = gap
+        })
+        card.visibility = View.GONE
+
+        val prefs = getSharedPreferences("floatee", MODE_PRIVATE)
+        val right = prefs.getBoolean("right", true)
+        lp = overlayParams(
+            WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+        ).apply {
+            x = if (right) screen.x - bubbleSize - margin else margin
+            y = prefs.getInt("y", (screen.y * 0.35f).toInt())
+                .coerceIn(0, max(0, screen.y - bubbleSize))
+        }
+
+        val slop = ViewConfiguration.get(this).scaledTouchSlop
+        var sx = 0f
+        var sy = 0f
+        var ox = 0
+        var oy = 0
+        var moved = false
+        bubble.setOnTouchListener { _, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    sx = e.rawX; sy = e.rawY; ox = lp.x; oy = lp.y; moved = false
+                    posAnim?.cancel()
+                    handler.removeCallbacks(fade)
+                    bubble.animate().cancel()
+                    bubble.alpha = 1f
+                    bubble.animate().scaleX(0.92f).scaleY(0.92f).setDuration(90).start()
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = e.rawX - sx
+                    val dy = e.rawY - sy
+                    if (!moved && dx * dx + dy * dy > slop * slop) moved = true
+                    if (moved) {
+                        lp.x = (ox + dx).toInt().coerceIn(0, max(0, screen.x - rootW()))
+                        lp.y = (oy + dy).toInt().coerceIn(0, max(0, screen.y - rootH()))
+                        if (expanded) movedWhileExpanded = true
+                        pushLayout()
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    bubble.animate().scaleX(1f).scaleY(1f).setDuration(130).start()
+                    if (e.actionMasked == MotionEvent.ACTION_UP && !moved) {
+                        toggle()
+                    } else if (!expanded) {
+                        if (moved) snapToEdge()
+                        scheduleFade()
+                    }
+                }
+            }
+            true
+        }
+    }
+
+    private fun rootW() = if (expanded) cardW else bubbleSize
+    private fun rootH() = if (expanded) bubbleSize + gap + measureCard() else bubbleSize
+
+    private fun measureCard(): Int {
+        card.measure(
+            View.MeasureSpec.makeMeasureSpec(cardW, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        )
+        cardH = card.measuredHeight
+        return cardH
+    }
+
+    private fun pushLayout() {
+        if (attached) {
+            try { wm.updateViewLayout(root, lp) } catch (_: Exception) {}
+        }
+    }
+
+    private fun attachPanel() {
+        if (attached) return
+        try {
+            wm.addView(root, lp)
+            attached = true
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun detachPanel() {
+        if (!attached) return
+        attached = false
+        try { wm.removeView(root) } catch (_: Exception) {}
+    }
+
+    private fun scheduleFade() {
+        handler.removeCallbacks(fade)
+        handler.postDelayed(fade, 2500)
+    }
+
+    private fun toggle() {
+        if (expanded) collapse() else expand()
+    }
+
+    private fun expand() {
+        if (expanded || collapsing) return
+        screen = U.realSize(this)
+        handler.removeCallbacks(fade)
+        bubble.animate().cancel()
+        bubble.alpha = 1f
+        posAnim?.cancel()
+
+        yBeforeExpand = lp.y
+        movedWhileExpanded = false
+        val bx = lp.x
+        side = if (bx + bubbleSize / 2 < screen.x / 2) -1 else 1
+        bubble.layoutParams = (bubble.layoutParams as LinearLayout.LayoutParams).apply {
+            gravity = if (side == -1) Gravity.START else Gravity.END
+        }
+        expanded = true
+        val h = rootH()
+        lp.x = (if (side == -1) bx else bx + bubbleSize - cardW).coerceIn(0, max(0, screen.x - cardW))
+        lp.y = lp.y.coerceIn(0, max(0, screen.y - h))
+
+        card.pivotX = if (side == -1) 0f else cardW.toFloat()
+        card.pivotY = 0f
+        card.alpha = 0f
+        card.scaleX = 0.85f
+        card.scaleY = 0.85f
+        card.visibility = View.VISIBLE
+        pushLayout()
+        card.animate().alpha(1f).scaleX(1f).scaleY(1f)
+            .setDuration(230).setInterpolator(OvershootInterpolator(0.9f)).start()
+    }
+
+    private fun collapse(after: (() -> Unit)? = null) {
+        if (!expanded) {
+            after?.invoke()
+            return
+        }
+        if (collapsing) return
+        collapsing = true
+        card.animate().cancel()
+        card.animate().alpha(0f).scaleX(0.9f).scaleY(0.9f).setDuration(130)
+            .withEndAction {
+                finishCollapse()
+                after?.invoke()
+            }.start()
+    }
+
+    private fun finishCollapse() {
+        screen = U.realSize(this)
+        card.visibility = View.GONE
+        card.alpha = 1f
+        card.scaleX = 1f
+        card.scaleY = 1f
+        val bubbleX = if (side == -1) lp.x else lp.x + cardW - bubbleSize
+        expanded = false
+        collapsing = false
+        lp.x = bubbleX.coerceIn(0, max(0, screen.x - bubbleSize))
+        val y = if (!movedWhileExpanded) yBeforeExpand else lp.y
+        lp.y = y.coerceIn(0, max(0, screen.y - bubbleSize))
+        pushLayout()
+        snapToEdge()
+        scheduleFade()
+    }
+
+    private fun snapToEdge() {
+        val toRight = lp.x + bubbleSize / 2 >= screen.x / 2
+        val target = if (toRight) screen.x - bubbleSize - margin else margin
+        posAnim?.cancel()
+        posAnim = ValueAnimator.ofInt(lp.x, target).apply {
+            duration = 220
+            interpolator = DecelerateInterpolator()
+            addUpdateListener {
+                lp.x = it.animatedValue as Int
+                pushLayout()
+            }
+            start()
+        }
+        getSharedPreferences("floatee", MODE_PRIVATE).edit()
+            .putBoolean("right", toRight).putInt("y", lp.y).apply()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        screen = U.realSize(this)
+        if (!attached) return
+        if (expanded) {
+            collapse()
+        } else {
+            lp.y = lp.y.coerceIn(0, max(0, screen.y - bubbleSize))
+            snapToEdge()
+        }
+    }
+
+    /* ------------------------------------------------------------------ */
+    /*  Aksi dari kartu                                                    */
+    /* ------------------------------------------------------------------ */
+
+    override fun onCollapse() = collapse()
+
+    override fun onClose() {
+        stopSelf()
+    }
+
+    override fun onShot() {
+        collapse {
+            if (CaptureService.instance?.recording == true) {
+                U.toast(this, "Hentikan rekaman dulu")
+            } else {
+                withSession { doShot() }
+            }
+        }
+    }
+
+    override fun onCrop() {
+        collapse {
+            if (CaptureService.instance?.recording == true) {
+                U.toast(this, "Hentikan rekaman dulu")
+            } else {
+                withSession { doCrop() }
+            }
+        }
+    }
+
+    override fun onRecord() {
+        collapse {
+            if (CaptureService.instance?.recording == true) stopRec()
+            else withSession { startRec() }
+        }
+    }
+
+    override fun onBrowser() {
+        collapse { openBrowser() }
+    }
+
+    /* ---------- sesi tangkap layar ---------- */
+
+    private fun withSession(action: () -> Unit) {
+        if (CaptureService.ready()) {
+            action()
+            return
+        }
+        pending = action
+        CaptureService.onReady = {
+            CaptureService.onReady = null
+            U.main.postDelayed({
+                val p = pending
+                pending = null
+                if (p != null && CaptureService.ready()) p() else attachPanel()
+            }, 500)
+        }
+        try {
+            startActivity(
+                Intent(this, CaptureRequestActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+            // sembunyikan panel agar tidak menutupi dialog izin milik sistem
+            browser?.hide()
+            detachPanel()
+        } catch (e: Exception) {
+            onCaptureDenied()
+        }
+    }
+
+    fun onCaptureDenied() {
+        pending = null
+        CaptureService.onReady = null
+        attachPanel()
+        U.toast(this, "Izin tangkap layar dibatalkan")
+    }
+
+    /* ---------- screenshot ---------- */
+
+    private fun doShot() {
+        val cs = CaptureService.instance
+        if (cs == null) {
+            attachPanel()
+            return
+        }
+        cs.capture({ detachPanel() }) { bmp ->
+            attachPanel()
+            if (bmp == null) {
+                U.toast(this, "Gagal mengambil layar. Coba lagi.")
+            } else {
+                U.io.execute {
+                    val uri = U.saveImage(this, bmp)
+                    U.toast(this, if (uri != null) "Screenshot tersimpan di Galeri" else "Gagal menyimpan screenshot")
+                }
+            }
+        }
+    }
+
+    /* ---------- salin teks (crop + OCR) ---------- */
+
+    private fun doCrop() {
+        val cs = CaptureService.instance
+        if (cs == null) {
+            attachPanel()
+            return
+        }
+        cs.capture({ detachPanel() }) { bmp ->
+            if (bmp == null) {
+                attachPanel()
+                U.toast(this, "Gagal mengambil layar. Coba lagi.")
+            } else {
+                showCrop(bmp)
+            }
+        }
+    }
+
+    private fun showCrop(shot: Bitmap) {
+        val c = CropOverlay(
+            ui, wm, shot,
+            onConfirm = { cropped ->
+                crop = null
+                attachPanel()
+                showResult(cropped)
+            },
+            onCancel = {
+                crop = null
+                attachPanel()
+            }
+        )
+        crop = c
+        try {
+            c.show()
+        } catch (e: Exception) {
+            crop = null
+            attachPanel()
+            U.toast(this, "Tidak bisa menampilkan pemilih area")
+        }
+    }
+
+    private fun showResult(cropped: Bitmap) {
+        result?.dismiss()
+        val ro = ResultOverlay(
+            ui, wm,
+            onCopy = { text -> copyText(text) },
+            onSearch = { text ->
+                closeResult()
+                openBrowser()
+                browser?.search(text)
+            },
+            onClose = { closeResult() }
+        )
+        result = ro
+        try {
+            ro.show()
+        } catch (e: Exception) {
+            result = null
+            return
+        }
+        Ocr.read(cropped) { text -> ro.showText(text) }
+    }
+
+    private fun closeResult() {
+        result?.dismiss()
+        result = null
+    }
+
+    private fun copyText(text: String) {
+        val cm = getSystemService(ClipboardManager::class.java)
+        cm.setPrimaryClip(ClipData.newPlainText("Floatee", text))
+        U.toast(this, "Teks disalin")
+    }
+
+    /* ---------- browser ---------- */
+
+    private fun openBrowser() {
+        val b = browser ?: BrowserWindow(ui, wm).also { browser = it }
+        try {
+            b.show()
+        } catch (e: Exception) {
+            U.toast(this, "Tidak bisa membuka browser")
+        }
+    }
+
+    /* ---------- rekam layar ---------- */
+
+    private fun startRec() {
+        val cs = CaptureService.instance
+        if (cs == null || !cs.startRecording()) {
+            attachPanel()
+            U.toast(this, "Tidak bisa memulai rekaman")
+            return
+        }
+        attachPanel()
+        U.toast(this, "Merekam layar… buka panel lalu ketuk Stop untuk selesai")
+    }
+
+    private fun stopRec() {
+        val cs = CaptureService.instance ?: return
+        val ok = cs.stopRecording()
+        U.toast(this, if (ok) "Video tersimpan di Galeri" else "Rekaman terlalu singkat, tidak disimpan")
+    }
+
+    private fun onRecordingChanged(rec: Boolean) {
+        bubble.recording = rec
+        card.setRecording(rec, "Stop")
+        handler.removeCallbacks(ticker)
+        if (rec) handler.post(ticker)
+    }
+
+    /* ------------------------------------------------------------------ */
+
+    override fun onDestroy() {
+        instance = null
+        handler.removeCallbacksAndMessages(null)
+        posAnim?.cancel()
+        CaptureService.onReady = null
+        CaptureService.onEnded = null
+        CaptureService.onRecordingChanged = null
+        crop?.dismiss()
+        result?.dismiss()
+        browser?.close()
+        detachPanel()
+        stopService(Intent(this, CaptureService::class.java))
+        super.onDestroy()
+    }
+}
