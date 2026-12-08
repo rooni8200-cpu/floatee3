@@ -93,7 +93,7 @@ class GlyphView(ctx: Context, var kind: Kind, var tint: Int = Color.WHITE) : Vie
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val path = Path()
 
-    fun setKind(k: Kind) {
+    fun changeKind(k: Kind) {
         kind = k
         invalidate()
     }
@@ -370,7 +370,7 @@ class PanelCard(ctx: Context, private val cb: Callbacks) : LinearLayout(ctx) {
     }
 
     fun setRecording(on: Boolean, label: String) {
-        recGlyph?.setKind(if (on) GlyphView.Kind.STOP else GlyphView.Kind.REC)
+        recGlyph?.changeKind(if (on) GlyphView.Kind.STOP else GlyphView.Kind.REC)
         recLabel?.text = if (on) label else "Rekam Layar"
     }
 }
