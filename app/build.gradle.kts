@@ -35,4 +35,7 @@ android {
 dependencies {
     // OCR offline (model ikut terpasang di APK, tanpa unduhan tambahan)
     implementation("com.google.mlkit:text-recognition:16.0.1")
+    // Terjemahan on-device (model bahasa diunduh sekali saat pertama dipakai)
+    implementation("com.google.mlkit:translate:17.0.3")
+    implementation("com.google.mlkit:language-id:17.0.6")
 }

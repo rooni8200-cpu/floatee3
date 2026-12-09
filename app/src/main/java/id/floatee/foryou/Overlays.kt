@@ -302,9 +302,15 @@ class ResultOverlay(
 
     private var card: LinearLayout? = null
     private var added = false
+    private lateinit var title: TextView
     private lateinit var body: TextView
+    private lateinit var transLabel: TextView
+    private lateinit var trans: TextView
     private lateinit var actions: LinearLayout
+    private lateinit var transBtn: TextView
     private var current = ""
+    private var translated = ""
+    private var busy = false
 
     fun show() {
         val size = U.realSize(ctx)
@@ -322,12 +328,13 @@ class ResultOverlay(
         }
         head.addView(GlyphView(ctx, GlyphView.Kind.STAR, 0xFFD8C6FF.toInt()),
             LinearLayout.LayoutParams(dp(14), dp(14)).apply { rightMargin = dp(6) })
-        head.addView(TextView(ctx).apply {
+        title = TextView(ctx).apply {
             text = "Hasil Teks"
             setTextColor(Color.WHITE)
             textSize = 15f
             typeface = displayTypeface()
-        }, LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        head.addView(title, LinearLayout.LayoutParams(0, -2, 1f))
         val x = FrameLayout(ctx).apply {
             background = ovalBg(intArrayOf(0x26FFFFFF, 0x26FFFFFF))
             setOnClickListener { onClose() }
@@ -337,22 +344,45 @@ class ResultOverlay(
         head.addView(x, LinearLayout.LayoutParams(dp(28), dp(28)))
         c.addView(head, LinearLayout.LayoutParams(-1, -2))
 
+        val inner = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(10), 0, dp(10))
+        }
         body = TextView(ctx).apply {
             setTextColor(0xFFF3EEFF.toInt())
             textSize = 14.5f
             setLineSpacing(0f, 1.15f)
-            setPadding(0, dp(10), 0, dp(10))
         }
-        c.addView(MaxHeightScroll(ctx, (size.y * 0.30f).toInt()).apply { addView(body) },
+        transLabel = TextView(ctx).apply {
+            setTextColor(0xFFD8C6FF.toInt())
+            textSize = 12f
+            typeface = Typeface.DEFAULT_BOLD
+            visibility = View.GONE
+        }
+        trans = TextView(ctx).apply {
+            setTextColor(Color.WHITE)
+            textSize = 14.5f
+            setLineSpacing(0f, 1.15f)
+            visibility = View.GONE
+        }
+        inner.addView(body, LinearLayout.LayoutParams(-1, -2))
+        inner.addView(transLabel, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
+        inner.addView(trans, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+        c.addView(MaxHeightScroll(ctx, (size.y * 0.32f).toInt()).apply { addView(inner) },
             LinearLayout.LayoutParams(-1, -2))
 
         actions = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
         actions.addView(pillButton("Salin", intArrayOf(0x33FFFFFF, 0x33FFFFFF)) {
-            if (current.isNotEmpty()) onCopy(current)
-        }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { rightMargin = dp(6) })
-        actions.addView(pillButton("Cari di Browser", intArrayOf(Pal.VIOLET_LIGHT, Pal.VIOLET)) {
+            val t = if (translated.isNotEmpty()) translated else current
+            if (t.isNotEmpty()) onCopy(t)
+        }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { rightMargin = dp(4) })
+        transBtn = pillButton("Terjemah", intArrayOf(0xFFA78BFA.toInt(), 0xFF7C3AED.toInt())) { translate() }
+        actions.addView(transBtn, LinearLayout.LayoutParams(0, dp(42), 1.2f).apply {
+            leftMargin = dp(4); rightMargin = dp(4)
+        })
+        actions.addView(pillButton("Cari", intArrayOf(Pal.VIOLET_LIGHT, Pal.VIOLET)) {
             if (current.isNotEmpty()) onSearch(current)
-        }, LinearLayout.LayoutParams(0, dp(42), 1.5f).apply { leftMargin = dp(6) })
+        }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { leftMargin = dp(4) })
         c.addView(actions, LinearLayout.LayoutParams(-1, -2))
         card = c
 
@@ -387,14 +417,18 @@ class ResultOverlay(
 
     fun showLoading() {
         current = ""
-        body.text = "Membaca teks…"
+        translated = ""
+        body.text = "Membaca teks\u2026"
         body.alpha = 0.7f
+        transLabel.visibility = View.GONE
+        trans.visibility = View.GONE
         actions.visibility = View.GONE
     }
 
-    fun showText(text: String?) {
+    fun showText(text: String?, autoTranslate: Boolean) {
         val t = text?.trim().orEmpty()
         current = t
+        translated = ""
         if (t.isEmpty()) {
             body.text = "Tidak ada teks yang terbaca. Coba pilih area yang lebih jelas."
             body.alpha = 0.8f
@@ -403,6 +437,30 @@ class ResultOverlay(
             body.text = t
             body.alpha = 1f
             actions.visibility = View.VISIBLE
+            if (autoTranslate) translate()
+        }
+    }
+
+    private fun translate() {
+        if (current.isEmpty() || busy) return
+        busy = true
+        transLabel.visibility = View.VISIBLE
+        transLabel.text = "Menerjemahkan\u2026 (pertama kali perlu internet untuk mengunduh bahasa)"
+        trans.visibility = View.GONE
+        transBtn.alpha = 0.6f
+        Translate.run(ctx, current) { ok, text, label ->
+            busy = false
+            transBtn.alpha = 1f
+            if (ok) {
+                translated = text
+                transLabel.text = "Terjemahan  (" + label + ")"
+                trans.text = text
+                trans.visibility = View.VISIBLE
+            } else {
+                translated = ""
+                transLabel.text = text
+                trans.visibility = View.GONE
+            }
         }
     }
 

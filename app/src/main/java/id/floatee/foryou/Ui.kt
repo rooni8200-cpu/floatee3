@@ -83,7 +83,10 @@ fun sparklePath(cx: Float, cy: Float, r: Float, out: Path = Path()): Path {
 /* ---------- ikon yang digambar langsung (ringan, tajam di semua layar) ---------- */
 
 class GlyphView(ctx: Context, var kind: Kind, var tint: Int = Color.WHITE) : View(ctx) {
-    enum class Kind { SHOT, REC, STOP, CROP, WEB, CLOSE, CHECK, CHEVRON, STAR, BACK, RELOAD, MINUS }
+    enum class Kind {
+        SHOT, REC, STOP, CROP, WEB, CLOSE, CHECK, CHEVRON, STAR, BACK, RELOAD, MINUS,
+        TRANSLATE, GEAR, PLAY, LAYERS, BELL, BULB, CHEVRON_RIGHT
+    }
 
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -92,6 +95,15 @@ class GlyphView(ctx: Context, var kind: Kind, var tint: Int = Color.WHITE) : Vie
     }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val path = Path()
+    private val txtP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.DEFAULT_BOLD
+    }
+
+    private fun baseline(cy: Float): Float {
+        val fm = txtP.fontMetrics
+        return cy - (fm.ascent + fm.descent) / 2f
+    }
 
     fun changeKind(k: Kind) {
         kind = k
@@ -186,6 +198,59 @@ class GlyphView(ctx: Context, var kind: Kind, var tint: Int = Color.WHITE) : Vie
             Kind.STAR -> {
                 c.drawPath(sparklePath(s / 2, s / 2, s * 0.47f, path), fill)
             }
+            Kind.CHEVRON_RIGHT -> {
+                path.moveTo(0.38f * s, 0.26f * s); path.lineTo(0.62f * s, 0.50f * s); path.lineTo(0.38f * s, 0.74f * s)
+                c.drawPath(path, stroke)
+            }
+            Kind.PLAY -> {
+                path.moveTo(0.30f * s, 0.20f * s); path.lineTo(0.30f * s, 0.80f * s)
+                path.lineTo(0.80f * s, 0.50f * s); path.close()
+                c.drawPath(path, fill)
+                stroke.strokeWidth = s * 0.06f
+                c.drawPath(path, stroke)
+            }
+            Kind.GEAR -> {
+                c.drawCircle(s / 2, s / 2, s * 0.24f, stroke)
+                c.drawCircle(s / 2, s / 2, s * 0.09f, stroke)
+                for (i in 0 until 8) {
+                    val a = Math.toRadians(i * 45.0)
+                    val ca = cos(a).toFloat()
+                    val sa = sin(a).toFloat()
+                    c.drawLine(
+                        s / 2 + ca * s * 0.31f, s / 2 + sa * s * 0.31f,
+                        s / 2 + ca * s * 0.41f, s / 2 + sa * s * 0.41f, stroke
+                    )
+                }
+            }
+            Kind.LAYERS -> {
+                path.moveTo(0.50f * s, 0.16f * s); path.lineTo(0.86f * s, 0.36f * s)
+                path.lineTo(0.50f * s, 0.56f * s); path.lineTo(0.14f * s, 0.36f * s); path.close()
+                path.moveTo(0.14f * s, 0.56f * s); path.lineTo(0.50f * s, 0.76f * s); path.lineTo(0.86f * s, 0.56f * s)
+                c.drawPath(path, stroke)
+            }
+            Kind.BELL -> {
+                c.drawArc(RectF(0.28f * s, 0.16f * s, 0.72f * s, 0.60f * s), 180f, 180f, false, stroke)
+                path.moveTo(0.28f * s, 0.38f * s); path.lineTo(0.20f * s, 0.68f * s)
+                path.lineTo(0.80f * s, 0.68f * s); path.lineTo(0.72f * s, 0.38f * s)
+                c.drawPath(path, stroke)
+                c.drawArc(RectF(0.42f * s, 0.72f * s, 0.58f * s, 0.88f * s), 0f, 180f, false, stroke)
+            }
+            Kind.BULB -> {
+                c.drawCircle(0.5f * s, 0.38f * s, 0.22f * s, stroke)
+                path.moveTo(0.40f * s, 0.68f * s); path.lineTo(0.60f * s, 0.68f * s)
+                path.moveTo(0.43f * s, 0.80f * s); path.lineTo(0.57f * s, 0.80f * s)
+                c.drawPath(path, stroke)
+            }
+            Kind.TRANSLATE -> {
+                val cr = s * 0.10f
+                c.drawRoundRect(RectF(0.10f * s, 0.12f * s, 0.60f * s, 0.62f * s), cr, cr, stroke)
+                txtP.color = tint
+                txtP.textSize = s * 0.32f
+                c.drawText("A", 0.35f * s, baseline(0.37f * s), txtP)
+                c.drawRoundRect(RectF(0.42f * s, 0.42f * s, 0.90f * s, 0.90f * s), cr, cr, fill)
+                txtP.color = 0xFF3B1D96.toInt()
+                c.drawText("文", 0.66f * s, baseline(0.66f * s), txtP)
+            }
         }
         c.restore()
     }
@@ -257,6 +322,7 @@ class PanelCard(ctx: Context, private val cb: Callbacks) : LinearLayout(ctx) {
         fun onShot()
         fun onRecord()
         fun onCrop()
+        fun onTranslate()
         fun onBrowser()
         fun onCollapse()
         fun onClose()
@@ -306,33 +372,25 @@ class PanelCard(ctx: Context, private val cb: Callbacks) : LinearLayout(ctx) {
         header.addView(chev, LayoutParams(dp(30), dp(30)))
         addView(header, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
-        // kisi 2 x 2
-        val row1 = tileRow()
-        val row2 = tileRow()
-        row1.addView(tile(GlyphView.Kind.SHOT, "Screenshot",
+        // kisi 2 x 3
+        val rows = listOf(tileRow(), tileRow(), tileRow())
+        rows[0].addView(tile(GlyphView.Kind.SHOT, "Screenshot",
             intArrayOf(0xFF38BDF8.toInt(), 0xFF6366F1.toInt())) { cb.onShot() })
-        val rec = tile(GlyphView.Kind.REC, "Rekam Layar",
-            intArrayOf(0xFFFB7185.toInt(), 0xFFE11D48.toInt())) { cb.onRecord() }
-        row1.addView(rec)
-        row2.addView(tile(GlyphView.Kind.CROP, "Salin Teks",
+        rows[0].addView(tile(GlyphView.Kind.REC, "Rekam Layar",
+            intArrayOf(0xFFFB7185.toInt(), 0xFFE11D48.toInt())) { cb.onRecord() })
+        rows[1].addView(tile(GlyphView.Kind.CROP, "Salin Teks",
             intArrayOf(0xFF34D399.toInt(), 0xFF059669.toInt())) { cb.onCrop() })
-        row2.addView(tile(GlyphView.Kind.WEB, "Browser",
+        rows[1].addView(tile(GlyphView.Kind.TRANSLATE, "Terjemah",
+            intArrayOf(0xFFA78BFA.toInt(), 0xFF7C3AED.toInt())) { cb.onTranslate() })
+        rows[2].addView(tile(GlyphView.Kind.WEB, "Browser",
             intArrayOf(0xFFFBBF24.toInt(), 0xFFF97316.toInt())) { cb.onBrowser() })
-        addView(row1, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
-        addView(row2, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
-
-        // tutup
-        addView(TextView(ctx).apply {
-            text = "Tutup Floatee"
-            setTextColor(0xFFFFB4C0.toInt())
-            textSize = 12f
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-            setPadding(dp(14), dp(8), dp(14), dp(8))
-            background = gradientBg(intArrayOf(0x33FF4D6D, 0x33FF4D6D), 14f * d)
-            setOnClickListener { cb.onClose() }
-            pressable()
-        }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
+        rows[2].addView(tile(GlyphView.Kind.CLOSE, "Tutup",
+            intArrayOf(0xFF94A3B8.toInt(), 0xFF475569.toInt())) { cb.onClose() })
+        for ((i, r) in rows.withIndex()) {
+            addView(r, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(if (i == 0) 10 else 8)
+            })
+        }
     }
 
     private fun tileRow() = LinearLayout(context).apply { orientation = HORIZONTAL }

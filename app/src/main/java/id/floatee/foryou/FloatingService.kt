@@ -366,23 +366,27 @@ class FloatingService : Service(), PanelCard.Callbacks {
         stopSelf()
     }
 
+    /** Saat merekam lewat MediaProjection, permukaannya dipakai perekam, jadi tangkap lewat jalur itu tidak bisa. */
+    private fun recordingBlocksCapture(): Boolean =
+        CaptureService.instance?.recording == true && !FloateeAccessibilityService.ready()
+
     override fun onShot() {
         collapse {
-            if (CaptureService.instance?.recording == true) {
-                U.toast(this, "Hentikan rekaman dulu")
-            } else {
-                withSession { doShot() }
-            }
+            if (recordingBlocksCapture()) U.toast(this, "Hentikan rekaman dulu") else doShot()
         }
     }
 
     override fun onCrop() {
+        startCrop(false)
+    }
+
+    override fun onTranslate() {
+        startCrop(true)
+    }
+
+    private fun startCrop(translate: Boolean) {
         collapse {
-            if (CaptureService.instance?.recording == true) {
-                U.toast(this, "Hentikan rekaman dulu")
-            } else {
-                withSession { doCrop() }
-            }
+            if (recordingBlocksCapture()) U.toast(this, "Hentikan rekaman dulu") else doCrop(translate)
         }
     }
 
@@ -432,15 +436,33 @@ class FloatingService : Service(), PanelCard.Callbacks {
         U.toast(this, "Izin tangkap layar dibatalkan")
     }
 
+    /* ---------- tangkap layar ---------- */
+
+    /**
+     * Ambil layar. Bila layanan aksesibilitas aktif (Android 11+), langsung tanpa dialog izin.
+     * Bila tidak, memakai sesi MediaProjection (izin diminta sekali).
+     */
+    private fun captureScreen(done: (Bitmap?) -> Unit) {
+        val a11y = FloateeAccessibilityService.instance
+        if (Build.VERSION.SDK_INT >= 30 && a11y != null) {
+            detachPanel()
+            handler.postDelayed({ a11y.grab(done) }, 250)
+            return
+        }
+        withSession {
+            val cs = CaptureService.instance
+            if (cs == null) {
+                done(null)
+            } else {
+                cs.capture({ detachPanel() }, done)
+            }
+        }
+    }
+
     /* ---------- screenshot ---------- */
 
     private fun doShot() {
-        val cs = CaptureService.instance
-        if (cs == null) {
-            attachPanel()
-            return
-        }
-        cs.capture({ detachPanel() }) { bmp ->
+        captureScreen { bmp ->
             attachPanel()
             if (bmp == null) {
                 U.toast(this, "Gagal mengambil layar. Coba lagi.")
@@ -453,31 +475,26 @@ class FloatingService : Service(), PanelCard.Callbacks {
         }
     }
 
-    /* ---------- salin teks (crop + OCR) ---------- */
+    /* ---------- salin teks / terjemah (crop + OCR) ---------- */
 
-    private fun doCrop() {
-        val cs = CaptureService.instance
-        if (cs == null) {
-            attachPanel()
-            return
-        }
-        cs.capture({ detachPanel() }) { bmp ->
+    private fun doCrop(translate: Boolean) {
+        captureScreen { bmp ->
             if (bmp == null) {
                 attachPanel()
                 U.toast(this, "Gagal mengambil layar. Coba lagi.")
             } else {
-                showCrop(bmp)
+                showCrop(bmp, translate)
             }
         }
     }
 
-    private fun showCrop(shot: Bitmap) {
+    private fun showCrop(shot: Bitmap, translate: Boolean) {
         val c = CropOverlay(
             ui, wm, shot,
             onConfirm = { cropped ->
                 crop = null
                 attachPanel()
-                showResult(cropped)
+                showResult(cropped, translate)
             },
             onCancel = {
                 crop = null
@@ -494,7 +511,7 @@ class FloatingService : Service(), PanelCard.Callbacks {
         }
     }
 
-    private fun showResult(cropped: Bitmap) {
+    private fun showResult(cropped: Bitmap, translate: Boolean) {
         result?.dismiss()
         val ro = ResultOverlay(
             ui, wm,
@@ -513,7 +530,7 @@ class FloatingService : Service(), PanelCard.Callbacks {
             result = null
             return
         }
-        Ocr.read(cropped) { text -> ro.showText(text) }
+        Ocr.read(cropped) { text -> ro.showText(text, translate) }
     }
 
     private fun closeResult() {

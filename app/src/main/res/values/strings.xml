@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">Floatee for You</string>
+    <string name="a11y_desc">Hanya dipakai untuk mengambil screenshot layar dengan cepat (fitur Screenshot, Salin Teks, dan Terjemah) tanpa dialog izin berulang. Tidak membaca atau menyimpan isi layar.</string>
 </resources>

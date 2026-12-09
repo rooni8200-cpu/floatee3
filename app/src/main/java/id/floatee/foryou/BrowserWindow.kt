@@ -297,10 +297,19 @@ class BrowserWindow(
         var gy = 0f
         var w0 = 0
         var h0 = 0
+        var ww = 1
+        var wh = 1
         grip.setOnTouchListener { _, e ->
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     gx = e.rawX; gy = e.rawY; w0 = params.width; h0 = params.height
+                    // Selama ditarik, ukuran WebView dibekukan dan hanya diskalakan sebagai pratinjau,
+                    // jadi isi halaman tidak terpotong. Ukuran aslinya dipulihkan saat jari dilepas.
+                    ww = max(1, wv.width)
+                    wh = max(1, wv.height)
+                    wv.layoutParams = LinearLayout.LayoutParams(ww, wh)
+                    wv.pivotX = 0f
+                    wv.pivotY = 0f
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val s = U.realSize(ctx)
@@ -308,7 +317,14 @@ class BrowserWindow(
                         .coerceIn(min(dp(240), s.x - params.x), max(dp(240), s.x - params.x))
                     params.height = (h0 + (e.rawY - gy)).toInt()
                         .coerceIn(min(dp(220), s.y - params.y), max(dp(220), s.y - params.y))
+                    wv.scaleX = (ww + (params.width - w0)).toFloat() / ww
+                    wv.scaleY = (wh + (params.height - h0)).toFloat() / wh
                     if (added) wm.updateViewLayout(frame, params)
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    wv.scaleX = 1f
+                    wv.scaleY = 1f
+                    wv.layoutParams = LinearLayout.LayoutParams(-1, 0, 1f)
                 }
             }
             true

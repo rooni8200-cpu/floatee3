@@ -21,3 +21,6 @@ Panel melayang untuk Android 10+ (minSdk 29): bubble "Niel" -> kartu berisi Scre
 1. Buat repo baru di GitHub, unggah seluruh isi folder ini (termasuk folder `.github`).
 2. Buka tab Actions > "Build APK" (otomatis jalan, atau tekan Run workflow).
 3. Setelah hijau, buka run-nya, unduh artifact "FloateeForYou-apk" (zip berisi app-debug.apk), ekstrak, lalu pasang di HP.
+
+## Update 2
+Tangkap instan via Aksesibilitas, UI utama baru, resize browser tanpa crop, fitur Terjemah (ML Kit on-device).
