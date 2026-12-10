@@ -1,6 +1,7 @@
 package id.floatee.foryou
 
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -308,6 +309,11 @@ class ResultOverlay(
     private lateinit var trans: TextView
     private lateinit var actions: LinearLayout
     private lateinit var transBtn: TextView
+    private lateinit var aiLabel: TextView
+    private lateinit var aiText: TextView
+    private lateinit var aiRow: LinearLayout
+    private var lastOut = ""
+    private var aiBusy = false
     private var current = ""
     private var translated = ""
     private var busy = false
@@ -365,15 +371,29 @@ class ResultOverlay(
             setLineSpacing(0f, 1.15f)
             visibility = View.GONE
         }
+        aiLabel = TextView(ctx).apply {
+            setTextColor(0xFFD8C6FF.toInt())
+            textSize = 12f
+            typeface = Typeface.DEFAULT_BOLD
+            visibility = View.GONE
+        }
+        aiText = TextView(ctx).apply {
+            setTextColor(Color.WHITE)
+            textSize = 14.5f
+            setLineSpacing(0f, 1.15f)
+            visibility = View.GONE
+        }
         inner.addView(body, LinearLayout.LayoutParams(-1, -2))
         inner.addView(transLabel, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
         inner.addView(trans, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+        inner.addView(aiLabel, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
+        inner.addView(aiText, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
         c.addView(MaxHeightScroll(ctx, (size.y * 0.32f).toInt()).apply { addView(inner) },
             LinearLayout.LayoutParams(-1, -2))
 
         actions = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
         actions.addView(pillButton("Salin", intArrayOf(0x33FFFFFF, 0x33FFFFFF)) {
-            val t = if (translated.isNotEmpty()) translated else current
+            val t = if (lastOut.isNotEmpty()) lastOut else current
             if (t.isNotEmpty()) onCopy(t)
         }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { rightMargin = dp(4) })
         transBtn = pillButton("Terjemah", intArrayOf(0xFFA78BFA.toInt(), 0xFF7C3AED.toInt())) { translate() }
@@ -384,6 +404,25 @@ class ResultOverlay(
             if (current.isNotEmpty()) onSearch(current)
         }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { leftMargin = dp(4) })
         c.addView(actions, LinearLayout.LayoutParams(-1, -2))
+
+        aiRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        aiRow.addView(TextView(ctx).apply {
+            text = "AI"
+            setTextColor(0xFFD8C6FF.toInt())
+            textSize = 13f
+            typeface = displayTypeface()
+        }, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(8) })
+        val aiColors = intArrayOf(0xFF34D399.toInt(), 0xFF059669.toInt())
+        aiRow.addView(pillButton("Jelaskan", aiColors) { askAi("Jelaskan", Ai.JELASKAN) },
+            LinearLayout.LayoutParams(0, dp(38), 1f).apply { rightMargin = dp(4) })
+        aiRow.addView(pillButton("Ringkas", aiColors) { askAi("Ringkasan", Ai.RINGKAS) },
+            LinearLayout.LayoutParams(0, dp(38), 1f).apply { leftMargin = dp(4); rightMargin = dp(4) })
+        aiRow.addView(pillButton("Perbaiki", aiColors) { askAi("Perbaikan", Ai.PERBAIKI) },
+            LinearLayout.LayoutParams(0, dp(38), 1f).apply { leftMargin = dp(4) })
+        c.addView(aiRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         card = c
 
         val width = min(size.x - dp(32), dp(440))
@@ -418,26 +457,65 @@ class ResultOverlay(
     fun showLoading() {
         current = ""
         translated = ""
+        lastOut = ""
         body.text = "Membaca teks\u2026"
         body.alpha = 0.7f
         transLabel.visibility = View.GONE
         trans.visibility = View.GONE
+        aiLabel.visibility = View.GONE
+        aiText.visibility = View.GONE
         actions.visibility = View.GONE
+        aiRow.visibility = View.GONE
     }
 
     fun showText(text: String?, autoTranslate: Boolean) {
         val t = text?.trim().orEmpty()
         current = t
         translated = ""
+        lastOut = ""
+        aiLabel.visibility = View.GONE
+        aiText.visibility = View.GONE
         if (t.isEmpty()) {
             body.text = "Tidak ada teks yang terbaca. Coba pilih area yang lebih jelas."
             body.alpha = 0.8f
             actions.visibility = View.GONE
+            aiRow.visibility = View.GONE
         } else {
             body.text = t
             body.alpha = 1f
             actions.visibility = View.VISIBLE
+            aiRow.visibility = View.VISIBLE
             if (autoTranslate) translate()
+        }
+    }
+
+    private fun askAi(name: String, instruction: String) {
+        if (current.isEmpty() || aiBusy) return
+        if (!Ai.hasKey(ctx)) {
+            aiLabel.visibility = View.VISIBLE
+            aiLabel.text = "Kunci Gemini belum diisi. Mengalihkan ke aplikasi\u2026"
+            aiText.visibility = View.GONE
+            try {
+                ctx.startActivity(Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            } catch (_: Exception) {
+            }
+            return
+        }
+        aiBusy = true
+        aiLabel.visibility = View.VISIBLE
+        aiLabel.text = "AI sedang menjawab\u2026"
+        aiText.visibility = View.GONE
+        Ai.run(ctx, instruction, current) { ok, out ->
+            aiBusy = false
+            if (ok) {
+                lastOut = out
+                aiLabel.text = name + "  (Gemini)"
+                aiText.text = out
+                aiText.visibility = View.VISIBLE
+            } else {
+                aiLabel.text = out
+                aiText.visibility = View.GONE
+            }
         }
     }
 
@@ -453,6 +531,7 @@ class ResultOverlay(
             transBtn.alpha = 1f
             if (ok) {
                 translated = text
+                lastOut = text
                 transLabel.text = "Terjemahan  (" + label + ")"
                 trans.text = text
                 trans.visibility = View.VISIBLE

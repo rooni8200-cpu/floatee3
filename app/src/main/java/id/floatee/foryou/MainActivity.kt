@@ -23,6 +23,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.EditText
 import android.widget.TextView
 import android.widget.Toast
 
@@ -116,6 +117,7 @@ class MainActivity : Activity() {
     private lateinit var notifPill: TextView
     private lateinit var a11yRow: View
     private lateinit var a11yPill: TextView
+    private lateinit var langPill: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -125,6 +127,9 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         refresh()
+        if (!Prefs.langDone(this) && !LangPack.running && LangPack.onWifi(this)) {
+            LangPack.start(this) { if (!isDestroyed) refresh() }
+        }
     }
 
     /* ------------------------------------------------------------------ */
@@ -277,6 +282,17 @@ class MainActivity : Activity() {
         a11yPill = a.second
         a11yPill.setOnClickListener { showA11yGuide() }
         card.addView(a11yRow)
+
+        val l = permRow(GlyphView.Kind.TRANSLATE, "Paket bahasa terjemah",
+            "Diunduh otomatis lewat Wi-Fi, sekali saja")
+        langPill = l.second
+        langPill.setOnClickListener {
+            if (!LangPack.running) {
+                Toast.makeText(this, "Mengunduh paket bahasa\u2026", Toast.LENGTH_SHORT).show()
+                LangPack.start(this) { if (!isDestroyed) refresh() }
+            }
+        }
+        card.addView(l.first)
         return card
     }
 
@@ -486,6 +502,15 @@ class MainActivity : Activity() {
         a11yRow.visibility = if (Build.VERSION.SDK_INT >= 30) View.VISIBLE else View.GONE
         stylePill(a11yPill, FloateeAccessibilityService.instance != null, "Aktif ✓", "Aktifkan")
 
+        if (LangPack.running) {
+            langPill.text = "Unduh " + LangPack.done + "/" + LangPack.total
+            langPill.setTextColor(0xFF5B2FD1.toInt())
+            langPill.background = gradientBg(intArrayOf(0xFFEDE7FF.toInt(), 0xFFEDE7FF.toInt()), 18f * d)
+            langPill.isClickable = false
+        } else {
+            stylePill(langPill, Prefs.langDone(this), "Siap \u2713", "Unduh")
+        }
+
         val running = FloatingService.instance != null
         if (running) {
             heroTitle.text = "Sedang aktif"
@@ -577,6 +602,8 @@ class MainActivity : Activity() {
         val items = arrayOf(
             "Bahasa tujuan terjemah: " + Prefs.targetName(this),
             "Aktifkan tangkap instan (Aksesibilitas)",
+            "Kunci Gemini (AI): " + (if (Ai.hasKey(this)) "sudah diisi" else "belum diisi"),
+            "Unduh paket bahasa sekarang",
             "Info aplikasi Android"
         )
         AlertDialog.Builder(this)
@@ -585,6 +612,13 @@ class MainActivity : Activity() {
                 when (which) {
                     0 -> pickLanguage()
                     1 -> showA11yGuide()
+                    2 -> askKey()
+                    3 -> {
+                        if (!LangPack.running) {
+                            Toast.makeText(this, "Mengunduh paket bahasa\u2026", Toast.LENGTH_SHORT).show()
+                            LangPack.start(this) { if (!isDestroyed) refresh() }
+                        }
+                    }
                     else -> {
                         try {
                             startActivity(
@@ -596,6 +630,32 @@ class MainActivity : Activity() {
                 }
             }
             .setNegativeButton("Tutup", null)
+            .show()
+    }
+
+    private fun askKey() {
+        val input = EditText(this).apply {
+            hint = "Tempel kunci API Gemini"
+            setSingleLine(true)
+            setText(Prefs.aiKey(this@MainActivity))
+            setPadding(dp(20), dp(14), dp(20), dp(14))
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Kunci Gemini (AI)")
+            .setMessage(
+                "Buat kunci gratis di aistudio.google.com (Get API key), lalu tempel di sini. " +
+                    "Kunci hanya disimpan di HP ini. Saat tombol AI dipakai, teks yang dipilih dikirim ke Google."
+            )
+            .setView(input)
+            .setPositiveButton("Simpan") { _, _ ->
+                Prefs.setAiKey(this, input.text.toString())
+                Toast.makeText(this, "Tersimpan", Toast.LENGTH_SHORT).show()
+            }
+            .setNeutralButton("Hapus") { _, _ ->
+                Prefs.setAiKey(this, "")
+                Toast.makeText(this, "Kunci dihapus", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Batal", null)
             .show()
     }
 

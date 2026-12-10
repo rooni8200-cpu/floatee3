@@ -1,7 +1,11 @@
 package id.floatee.foryou
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import com.google.mlkit.common.model.DownloadConditions
+import com.google.mlkit.common.model.RemoteModelManager
+import com.google.mlkit.nl.translate.TranslateRemoteModel
 import com.google.mlkit.nl.languageid.LanguageIdentification
 import com.google.mlkit.nl.translate.TranslateLanguage
 import com.google.mlkit.nl.translate.Translation
@@ -32,6 +36,20 @@ object Prefs {
 
     fun setTarget(ctx: Context, code: String) {
         ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(KEY_TARGET, code).apply()
+    }
+
+    fun aiKey(ctx: Context): String =
+        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString("ai_key", "") ?: ""
+
+    fun setAiKey(ctx: Context, key: String) {
+        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString("ai_key", key.trim()).apply()
+    }
+
+    fun langDone(ctx: Context): Boolean =
+        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean("lang_done", false)
+
+    fun setLangDone(ctx: Context, v: Boolean) {
+        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean("lang_done", v).apply()
     }
 
     fun targetName(ctx: Context): String {
@@ -99,5 +117,61 @@ object Translate {
                 translator.close()
                 cb(false, "Model bahasa belum terunduh. Nyalakan internet lalu coba lagi.", "")
             }
+    }
+}
+
+
+/** Mengunduh semua paket bahasa terjemah sekaligus, supaya tidak menunggu saat dipakai. */
+object LangPack {
+    @Volatile var running = false
+    @Volatile var done = 0
+    @Volatile var total = 0
+
+    fun codes(): List<String> =
+        Prefs.targets.map { it.first }.filter { it != TranslateLanguage.ENGLISH }
+
+    fun onWifi(ctx: Context): Boolean {
+        return try {
+            val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            val caps = cm.getNetworkCapabilities(cm.activeNetwork)
+            caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    /** [onChange] dipanggil di thread utama setiap ada kemajuan. */
+    fun start(ctx: Context, onChange: () -> Unit) {
+        if (running) return
+        val app = ctx.applicationContext
+        val list = codes()
+        running = true
+        done = 0
+        total = list.size
+        var failed = false
+        val mgr = RemoteModelManager.getInstance()
+        val cond = DownloadConditions.Builder().build()
+
+        fun next(i: Int) {
+            if (i >= list.size) {
+                running = false
+                if (!failed) Prefs.setLangDone(app, true)
+                U.main.post(onChange)
+                return
+            }
+            val model = TranslateRemoteModel.Builder(list[i]).build()
+            mgr.download(model, cond)
+                .addOnSuccessListener {
+                    done++
+                    U.main.post(onChange)
+                    next(i + 1)
+                }
+                .addOnFailureListener {
+                    failed = true
+                    next(i + 1)
+                }
+        }
+        U.main.post(onChange)
+        next(0)
     }
 }
