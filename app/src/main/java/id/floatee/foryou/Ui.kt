@@ -324,6 +324,7 @@ class PanelCard(ctx: Context, private val cb: Callbacks) : LinearLayout(ctx) {
         fun onCrop()
         fun onTranslate()
         fun onBrowser()
+        fun onAi()
         fun onCollapse()
         fun onClose()
     }
@@ -372,7 +373,7 @@ class PanelCard(ctx: Context, private val cb: Callbacks) : LinearLayout(ctx) {
         header.addView(chev, LayoutParams(dp(30), dp(30)))
         addView(header, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
-        // kisi 2 x 3
+        // kisi 2 + 2 + 3
         val rows = listOf(tileRow(), tileRow(), tileRow())
         rows[0].addView(tile(GlyphView.Kind.SHOT, "Screenshot",
             intArrayOf(0xFF38BDF8.toInt(), 0xFF6366F1.toInt())) { cb.onShot() })
@@ -384,6 +385,8 @@ class PanelCard(ctx: Context, private val cb: Callbacks) : LinearLayout(ctx) {
             intArrayOf(0xFFA78BFA.toInt(), 0xFF7C3AED.toInt())) { cb.onTranslate() })
         rows[2].addView(tile(GlyphView.Kind.WEB, "Browser",
             intArrayOf(0xFFFBBF24.toInt(), 0xFFF97316.toInt())) { cb.onBrowser() })
+        rows[2].addView(tile(GlyphView.Kind.STAR, Ai.NAME,
+            intArrayOf(0xFF2DD4BF.toInt(), 0xFF0EA5E9.toInt())) { cb.onAi() })
         rows[2].addView(tile(GlyphView.Kind.CLOSE, "Tutup",
             intArrayOf(0xFF94A3B8.toInt(), 0xFF475569.toInt())) { cb.onClose() })
         for ((i, r) in rows.withIndex()) {

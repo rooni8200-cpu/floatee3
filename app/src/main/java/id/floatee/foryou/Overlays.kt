@@ -493,7 +493,7 @@ class ResultOverlay(
         if (current.isEmpty() || aiBusy) return
         if (!Ai.hasKey(ctx)) {
             aiLabel.visibility = View.VISIBLE
-            aiLabel.text = "Kunci Gemini belum diisi. Mengalihkan ke aplikasi\u2026"
+            aiLabel.text = "Kunci AI belum diisi. Mengalihkan ke aplikasi\u2026"
             aiText.visibility = View.GONE
             try {
                 ctx.startActivity(Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -509,7 +509,7 @@ class ResultOverlay(
             aiBusy = false
             if (ok) {
                 lastOut = out
-                aiLabel.text = name + "  (Gemini)"
+                aiLabel.text = name + "  (" + Ai.NAME + ")"
                 aiText.text = out
                 aiText.visibility = View.VISIBLE
             } else {

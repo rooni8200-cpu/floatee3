@@ -11,8 +11,8 @@ android {
         applicationId = "id.floatee.foryou"
         minSdk = 29
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 5
+        versionName = "2.3"
     }
 
     buildTypes {

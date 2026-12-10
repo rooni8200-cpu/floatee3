@@ -88,13 +88,16 @@ object Translate {
                     else TranslateLanguage.ENGLISH
                     translate(text, src, tgt, cb)
                 }
-                .addOnFailureListener {
-                    cb(false, "Bahasa teks tidak dikenali.", "")
+                .addOnFailureListener { e ->
+                    cb(false, "Bahasa teks tidak dikenali. (" + detail(e) + ")", "")
                 }
         } catch (e: Exception) {
-            cb(false, "Terjemahan tidak bisa dijalankan.", "")
+            cb(false, "Terjemahan tidak bisa dijalankan. (" + detail(e) + ")", "")
         }
     }
+
+    private fun detail(e: Exception): String =
+        (e.javaClass.simpleName + ": " + (e.message ?: "")).take(160)
 
     private fun translate(text: String, src: String, tgt: String, cb: (Boolean, String, String) -> Unit) {
         val label = nameOf(src) + " → " + nameOf(tgt)
@@ -108,14 +111,15 @@ object Translate {
                         translator.close()
                         cb(true, out, label)
                     }
-                    .addOnFailureListener {
+                    .addOnFailureListener { e ->
                         translator.close()
-                        cb(false, "Gagal menerjemahkan. Coba lagi.", "")
+                        cb(false, "Gagal menerjemahkan. (" + detail(e) + ")", "")
                     }
             }
-            .addOnFailureListener {
+            .addOnFailureListener { e ->
                 translator.close()
-                cb(false, "Model bahasa belum terunduh. Nyalakan internet lalu coba lagi.", "")
+                cb(false, "Model bahasa " + nameOf(src) + " atau " + nameOf(tgt) +
+                    " belum terunduh. Nyalakan internet lalu coba lagi. (" + detail(e) + ")", "")
             }
     }
 }

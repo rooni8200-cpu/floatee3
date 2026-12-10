@@ -69,6 +69,7 @@ class FloatingService : Service(), PanelCard.Callbacks {
     private var posAnim: ValueAnimator? = null
 
     private var browser: BrowserWindow? = null
+    private var aiChat: AiChatWindow? = null
     private var crop: CropOverlay? = null
     private var result: ResultOverlay? = null
     private var pending: (() -> Unit)? = null
@@ -401,6 +402,19 @@ class FloatingService : Service(), PanelCard.Callbacks {
         collapse { openBrowser() }
     }
 
+    override fun onAi() {
+        collapse { openAi() }
+    }
+
+    private fun openAi() {
+        val w = aiChat ?: AiChatWindow(ui, wm) { copyText(it) }.also { aiChat = it }
+        try {
+            w.show()
+        } catch (e: Exception) {
+            U.toast(this, "Tidak bisa membuka AI")
+        }
+    }
+
     /* ---------- sesi tangkap layar ---------- */
 
     private fun withSession(action: () -> Unit) {
@@ -423,6 +437,7 @@ class FloatingService : Service(), PanelCard.Callbacks {
             )
             // sembunyikan panel agar tidak menutupi dialog izin milik sistem
             browser?.hide()
+            aiChat?.hide()
             detachPanel()
         } catch (e: Exception) {
             onCaptureDenied()
@@ -593,6 +608,7 @@ class FloatingService : Service(), PanelCard.Callbacks {
         crop?.dismiss()
         result?.dismiss()
         browser?.close()
+        aiChat?.close()
         detachPanel()
         stopService(Intent(this, CaptureService::class.java))
         super.onDestroy()

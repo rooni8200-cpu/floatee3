@@ -602,7 +602,7 @@ class MainActivity : Activity() {
         val items = arrayOf(
             "Bahasa tujuan terjemah: " + Prefs.targetName(this),
             "Aktifkan tangkap instan (Aksesibilitas)",
-            "Kunci Gemini (AI): " + (if (Ai.hasKey(this)) "sudah diisi" else "belum diisi"),
+            "Kunci AI (Gemini atau Groq): " + (if (Ai.hasKey(this)) "sudah diisi" else "belum diisi"),
             "Unduh paket bahasa sekarang",
             "Info aplikasi Android"
         )
@@ -635,16 +635,16 @@ class MainActivity : Activity() {
 
     private fun askKey() {
         val input = EditText(this).apply {
-            hint = "Tempel kunci API Gemini"
+            hint = "Tempel kunci API (AIza... atau gsk_...)"
             setSingleLine(true)
             setText(Prefs.aiKey(this@MainActivity))
             setPadding(dp(20), dp(14), dp(20), dp(14))
         }
         AlertDialog.Builder(this)
-            .setTitle("Kunci Gemini (AI)")
+            .setTitle("Kunci AI")
             .setMessage(
-                "Buat kunci gratis di aistudio.google.com (Get API key), lalu tempel di sini. " +
-                    "Kunci hanya disimpan di HP ini. Saat tombol AI dipakai, teks yang dipilih dikirim ke Google."
+                "Tempel kunci gratis dari Groq (console.groq.com, awalan gsk_) atau Google Gemini (aistudio.google.com, awalan AIza). Jenisnya dikenali otomatis. " +
+                    "Kunci hanya disimpan di HP ini. Saat AI dipakai, teks yang kamu kirim diteruskan ke penyedia kunci itu."
             )
             .setView(input)
             .setPositiveButton("Simpan") { _, _ ->
