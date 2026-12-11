@@ -313,9 +313,13 @@ class MainActivity : Activity() {
             intArrayOf(0xFFFBBF24.toInt(), 0xFFF97316.toInt()),
             "Geser jendela lewat judulnya, ubah ukuran lewat sudut kanan bawah. Tombol − menyembunyikan, X menutup."))
         val r3 = gridRow()
-        r3.addView(featureCard(GlyphView.Kind.TRANSLATE, "Terjemah", "Pilih area teks, langsung diterjemahkan.",
+        r3.addView(featureCard(GlyphView.Kind.TRANSLATE, "Terjemah", "Pilih area teks, langsung jadi terjemahan.",
             intArrayOf(0xFFA78BFA.toInt(), 0xFF7C3AED.toInt()),
             "Sama seperti Salin Teks, tetapi hasilnya langsung diterjemahkan. Bahasa tujuan diatur lewat ikon roda gigi di atas. Model bahasa diunduh sekali saat pertama dipakai (perlu internet), lalu bisa offline."))
+        r3.addView(featureCard(GlyphView.Kind.STAR, Ai.NAME, "Chat dengan AI, juga di hasil teks.",
+            intArrayOf(0xFF2DD4BF.toInt(), 0xFF0EA5E9.toInt()),
+            "Ketuk Niel, lalu pilih " + Ai.NAME + " untuk chat. Di jendela hasil teks ada tombol Jelaskan, Ringkas, dan Perbaiki. " +
+                "Isi kunci gratis dulu di roda gigi, Kunci AI (Groq: console.groq.com, awalan gsk_). Teks yang kamu kirim diteruskan ke penyedia kunci itu."))
         wrap.addView(r1, LinearLayout.LayoutParams(-1, -2))
         wrap.addView(r2, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
         wrap.addView(r3, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
@@ -444,25 +448,23 @@ class MainActivity : Activity() {
             pressable()
         }
         val ic = FrameLayout(this).apply { background = ovalBg(colors) }
-        ic.addView(GlyphView(this, kind), FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
-        box.addView(ic, LinearLayout.LayoutParams(dp(44), dp(44)).apply { rightMargin = dp(10) })
+        ic.addView(GlyphView(this, kind), FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER))
+        box.addView(ic, LinearLayout.LayoutParams(dp(36), dp(36)).apply { rightMargin = dp(8) })
         val t = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         t.addView(TextView(this).apply {
             text = title
             setTextColor(ink)
-            textSize = 15f
+            textSize = 14f
             typeface = Typeface.DEFAULT_BOLD
-            maxLines = 1
+            maxLines = 2
         })
         t.addView(TextView(this).apply {
             text = desc
             setTextColor(soft)
-            textSize = 12f
+            textSize = 11.5f
             maxLines = 3
         })
         box.addView(t, LinearLayout.LayoutParams(0, -2, 1f))
-        box.addView(GlyphView(this, GlyphView.Kind.CHEVRON_RIGHT, 0xFF8B7BC8.toInt()),
-            LinearLayout.LayoutParams(dp(18), dp(18)))
         box.layoutParams = LinearLayout.LayoutParams(0, -1, 1f).apply {
             leftMargin = dp(5); rightMargin = dp(5)
         }

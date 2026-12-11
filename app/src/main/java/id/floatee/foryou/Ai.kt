@@ -18,7 +18,10 @@ object Ai {
 
     const val NAME = "Niel AI"
 
-    private val GROQ_MODELS = listOf("llama-3.3-70b-versatile", "llama-3.1-8b-instant")
+    private val GROQ_MODELS = listOf(
+        "llama-3.3-70b-versatile", "openai/gpt-oss-20b", "llama-3.1-8b-instant", "openai/gpt-oss-120b"
+    )
+    private val GEMINI_MODELS = listOf("gemini-flash-latest", "gemini-2.5-flash", "gemini-2.0-flash")
 
     /** Kunci Groq berawalan "gsk_", kunci Gemini berawalan "AIza". */
     private fun isGroq(key: String) = key.startsWith("gsk_")
@@ -80,11 +83,17 @@ object Ai {
             .put("systemInstruction",
                 JSONObject().put("parts", JSONArray().put(JSONObject().put("text", system("Google Gemini")))))
             .put("contents", contents)
-        val r = post(
-            "https://generativelanguage.googleapis.com/v1beta/models/$MODEL:generateContent",
-            mapOf("x-goog-api-key" to key), body
-        )
-        return if (r.first in 200..299) parse(r.second) else Pair(false, errorText(r.first))
+        var last: Pair<Boolean, String> = Pair(false, "AI gagal menjawab.")
+        for (m in GEMINI_MODELS) {
+            val r = post(
+                "https://generativelanguage.googleapis.com/v1beta/models/$m:generateContent",
+                mapOf("x-goog-api-key" to key), body
+            )
+            if (r.first in 200..299) return parse(r.second)
+            last = Pair(false, errorText(r.first, r.second))
+            if (r.first != 400 && r.first != 404) break
+        }
+        return last
     }
 
     private fun callGroq(key: String, turns: List<Pair<String, String>>): Pair<Boolean, String> {
@@ -112,7 +121,7 @@ object Ai {
                     Pair(false, "AI tidak memberi jawaban. Coba lagi.")
                 }
             }
-            last = Pair(false, errorText(r.first))
+            last = Pair(false, errorText(r.first, r.second))
             // model tidak ditemukan atau dihentikan: coba model berikutnya
             if (r.first != 400 && r.first != 404) break
         }
@@ -132,10 +141,19 @@ object Ai {
         }
     }
 
-    private fun errorText(code: Int): String = when (code) {
-        400, 401, 403 -> "Kunci AI ditolak. Periksa kuncinya di Pengaturan."
-        429 -> "Kuota gratis sedang habis. Tunggu sebentar lalu coba lagi."
-        in 500..599 -> "Layanan AI sedang sibuk. Coba lagi nanti."
-        else -> "AI gagal menjawab (kode $code)."
+    private fun errorText(code: Int, raw: String = ""): String {
+        val msg = try {
+            val e = JSONObject(raw).opt("error")
+            (if (e is JSONObject) e.optString("message") else e?.toString() ?: "").take(140)
+        } catch (ex: Exception) {
+            ""
+        }
+        val base = when (code) {
+            401, 403 -> "Kunci AI ditolak. Periksa kuncinya di Pengaturan."
+            429 -> "Kuota gratis sedang habis. Tunggu sebentar lalu coba lagi."
+            in 500..599 -> "Layanan AI sedang sibuk. Coba lagi nanti."
+            else -> "AI gagal menjawab (kode $code)."
+        }
+        return if (msg.isEmpty()) base else base + "\n" + msg
     }
 }
