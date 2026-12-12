@@ -38,6 +38,21 @@ object Prefs {
         ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(KEY_TARGET, code).apply()
     }
 
+    /** Urutan id shortcut yang tampil di panel dan beranda. */
+    val defaultShortcuts = listOf("shot", "crop", "translate", "rec", "browser", "ai")
+
+    fun shortcuts(ctx: Context): List<String> {
+        val raw = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString("shortcuts", null)
+            ?: return defaultShortcuts
+        val ids = raw.split(",").filter { it in defaultShortcuts }.distinct()
+        return if (ids.isEmpty()) defaultShortcuts else ids
+    }
+
+    fun setShortcuts(ctx: Context, ids: List<String>) {
+        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit()
+            .putString("shortcuts", ids.joinToString(",")).apply()
+    }
+
     fun aiKey(ctx: Context): String =
         ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString("ai_key", "") ?: ""
 

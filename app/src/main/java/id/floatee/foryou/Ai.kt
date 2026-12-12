@@ -10,9 +10,12 @@ import java.net.URL
 object Ai {
     private const val MODEL = "gemini-flash-latest"
 
-    const val JELASKAN = "Jelaskan arti dan maksud teks berikut dengan bahasa Indonesia yang sederhana dan singkat."
-    const val RINGKAS = "Ringkas teks berikut menjadi poin-poin singkat dalam bahasa Indonesia."
-    const val PERBAIKI = "Perbaiki ejaan dan tata bahasa teks berikut tanpa mengubah maknanya. Balas hanya dengan teks hasilnya."
+    const val JELASKAN = "Jelasin arti dan maksud teks berikut dengan bahasa Indonesia yang santai, simpel, dan singkat."
+    const val RINGKAS = "Ringkas teks berikut jadi poin-poin singkat dalam bahasa Indonesia yang santai."
+    const val PERBAIKI = "Benerin ejaan dan tata bahasa teks berikut tanpa mengubah maknanya. Balas cuma dengan teks hasilnya, tanpa basa-basi."
+
+    private const val NET_ERR = "Yah, nggak bisa nyambung nih. Cek internet kamu terus coba lagi ya."
+    private const val BUSY_ERR = "Servernya lagi rame banget. Coba lagi bentar ya."
 
     fun hasKey(ctx: Context) = Prefs.aiKey(ctx).isNotBlank()
 
@@ -29,7 +32,11 @@ object Ai {
     fun providerName(ctx: Context): String = if (isGroq(Prefs.aiKey(ctx).trim())) "Groq" else "Gemini"
 
     private fun system(provider: String) = "Kamu adalah " + NAME + ", asisten AI di dalam aplikasi Floatee for You. " +
-        "Jawab singkat, jelas, dan ramah, dalam bahasa yang dipakai pengguna. " +
+        "Gaya ngobrolmu santai, gaul, dan hangat ala anak muda Indonesia: pakai \"aku\" dan \"kamu\", " +
+        "boleh slang ringan seperti btw, santuy, gas, atau mantul, dan emoji secukupnya (maksimal satu atau dua per jawaban). " +
+        "Tetap akurat, jelas, dan sopan, jangan lebay. Jawab singkat kecuali diminta detail. " +
+        "Kalau pengguna memakai bahasa lain, balas dengan bahasa itu. " +
+        "Kalau pengguna minta cari gambar, arahkan untuk mengetik \"cari gambar ...\" atau menekan tombol gambar di kolom chat. " +
         "Jika ditanya soal teknologi di baliknya, jawab jujur bahwa kamu ditenagai model AI dari " + provider + "."
 
     /** Satu pertanyaan sekali jalan (dipakai tombol Jelaskan, Ringkas, Perbaiki). */
@@ -41,16 +48,27 @@ object Ai {
     fun chat(ctx: Context, turns: List<Pair<String, String>>, cb: (Boolean, String) -> Unit) {
         val key = Prefs.aiKey(ctx).trim()
         if (key.isEmpty()) {
-            cb(false, "Kunci AI belum diisi. Buka aplikasi Floatee, ikon roda gigi, Kunci AI.")
+            cb(false, "Kunci AI belum diisi nih. Buka aplikasi Floatee, ikon roda gigi, Kunci AI.")
             return
         }
+        val safe = turns.map { Pair(it.first, it.second.take(4000)) }
         U.io.execute {
-            val res: Pair<Boolean, String> = try {
-                if (isGroq(key)) callGroq(key, turns) else callGemini(key, turns)
-            } catch (e: Exception) {
-                Pair(false, "Tidak bisa terhubung. Cek internet lalu coba lagi.")
+            var res: Pair<Boolean, String> = Pair(false, NET_ERR)
+            for (attempt in 0..1) {
+                res = try {
+                    if (isGroq(key)) callGroq(key, safe) else callGemini(key, safe)
+                } catch (e: Exception) {
+                    Pair(false, NET_ERR)
+                }
+                val again = !res.first && (res.second == NET_ERR || res.second.startsWith(BUSY_ERR))
+                if (!again || attempt == 1) break
+                try {
+                    Thread.sleep(1200)
+                } catch (_: InterruptedException) {
+                }
             }
-            U.main.post { cb(res.first, res.second) }
+            val out = res
+            U.main.post { cb(out.first, out.second) }
         }
     }
 
@@ -116,9 +134,9 @@ object Ai {
                 return try {
                     val out = JSONObject(r.second).getJSONArray("choices").getJSONObject(0)
                         .getJSONObject("message").optString("content").trim()
-                    if (out.isEmpty()) Pair(false, "AI tidak memberi jawaban. Coba lagi.") else Pair(true, out)
+                    if (out.isEmpty()) Pair(false, "Hmm, AI-nya belum ngasih jawaban. Coba lagi ya.") else Pair(true, out)
                 } catch (e: Exception) {
-                    Pair(false, "AI tidak memberi jawaban. Coba lagi.")
+                    Pair(false, "Hmm, AI-nya belum ngasih jawaban. Coba lagi ya.")
                 }
             }
             last = Pair(false, errorText(r.first, r.second))
@@ -135,9 +153,9 @@ object Ai {
             val sb = StringBuilder()
             for (i in 0 until parts.length()) sb.append(parts.getJSONObject(i).optString("text"))
             val out = sb.toString().trim()
-            if (out.isEmpty()) Pair(false, "AI tidak memberi jawaban. Coba lagi.") else Pair(true, out)
+            if (out.isEmpty()) Pair(false, "Hmm, AI-nya belum ngasih jawaban. Coba lagi ya.") else Pair(true, out)
         } catch (e: Exception) {
-            Pair(false, "AI tidak memberi jawaban. Coba lagi.")
+            Pair(false, "Hmm, AI-nya belum ngasih jawaban. Coba lagi ya.")
         }
     }
 
@@ -149,10 +167,10 @@ object Ai {
             ""
         }
         val base = when (code) {
-            401, 403 -> "Kunci AI ditolak. Periksa kuncinya di Pengaturan."
-            429 -> "Kuota gratis sedang habis. Tunggu sebentar lalu coba lagi."
-            in 500..599 -> "Layanan AI sedang sibuk. Coba lagi nanti."
-            else -> "AI gagal menjawab (kode $code)."
+            401, 403 -> "Kunci AI-nya ditolak. Cek lagi kuncinya di Pengaturan ya."
+            429 -> "Kuota gratisnya lagi habis. Tunggu sebentar terus coba lagi ya."
+            in 500..599 -> BUSY_ERR
+            else -> "Aduh, AI-nya gagal jawab (kode $code)."
         }
         return if (msg.isEmpty()) base else base + "\n" + msg
     }

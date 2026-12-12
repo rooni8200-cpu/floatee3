@@ -1,6 +1,9 @@
 package id.floatee.foryou
 
+import android.animation.ValueAnimator
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
@@ -16,7 +19,10 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewOutlineProvider
+import android.view.animation.DecelerateInterpolator
+import android.view.animation.LinearInterpolator
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import kotlin.math.cos
@@ -85,7 +91,7 @@ fun sparklePath(cx: Float, cy: Float, r: Float, out: Path = Path()): Path {
 class GlyphView(ctx: Context, var kind: Kind, var tint: Int = Color.WHITE) : View(ctx) {
     enum class Kind {
         SHOT, REC, STOP, CROP, WEB, CLOSE, CHECK, CHEVRON, STAR, BACK, RELOAD, MINUS,
-        TRANSLATE, GEAR, PLAY, LAYERS, BELL, BULB, CHEVRON_RIGHT
+        TRANSLATE, GEAR, PLAY, LAYERS, BELL, BULB, CHEVRON_RIGHT, IMAGE, SEND
     }
 
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -241,6 +247,20 @@ class GlyphView(ctx: Context, var kind: Kind, var tint: Int = Color.WHITE) : Vie
                 path.moveTo(0.43f * s, 0.80f * s); path.lineTo(0.57f * s, 0.80f * s)
                 c.drawPath(path, stroke)
             }
+            Kind.IMAGE -> {
+                val cr = s * 0.14f
+                c.drawRoundRect(RectF(0.12f * s, 0.18f * s, 0.88f * s, 0.82f * s), cr, cr, stroke)
+                c.drawCircle(0.34f * s, 0.40f * s, 0.07f * s, fill)
+                path.moveTo(0.16f * s, 0.74f * s); path.lineTo(0.42f * s, 0.52f * s)
+                path.lineTo(0.58f * s, 0.66f * s); path.lineTo(0.70f * s, 0.56f * s)
+                path.lineTo(0.84f * s, 0.72f * s)
+                c.drawPath(path, stroke)
+            }
+            Kind.SEND -> {
+                path.moveTo(0.14f * s, 0.14f * s); path.lineTo(0.88f * s, 0.50f * s)
+                path.lineTo(0.14f * s, 0.86f * s); path.lineTo(0.28f * s, 0.50f * s); path.close()
+                c.drawPath(path, fill)
+            }
             Kind.TRANSLATE -> {
                 val cr = s * 0.10f
                 c.drawRoundRect(RectF(0.10f * s, 0.12f * s, 0.60f * s, 0.62f * s), cr, cr, stroke)
@@ -256,7 +276,7 @@ class GlyphView(ctx: Context, var kind: Kind, var tint: Int = Color.WHITE) : Vie
     }
 }
 
-/* ---------- gelembung "Niel" ---------- */
+/* ---------- gelembung "Niel" (gambar) ---------- */
 
 class BubbleView(ctx: Context) : View(ctx) {
     var recording: Boolean = false
@@ -266,55 +286,71 @@ class BubbleView(ctx: Context) : View(ctx) {
         }
 
     private val d = ctx.resources.displayMetrics.density
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val gloss = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    private val star = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
-    private val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.WHITE
-        textAlign = Paint.Align.CENTER
-        typeface = displayTypeface()
-        letterSpacing = 0.03f
-        setShadowLayer(3f * d, 0f, 1f * d, 0x77000000)
+    private val bmp: Bitmap? = try {
+        BitmapFactory.decodeResource(ctx.resources, R.drawable.niel)
+    } catch (e: Throwable) {
+        null
     }
-    private val starPath = Path()
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val glow = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val dst = RectF()
+    private var phase = 0f
+    private var anim: ValueAnimator? = null
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        anim?.cancel()
+        anim = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 3200
+            repeatCount = ValueAnimator.INFINITE
+            interpolator = LinearInterpolator()
+            addUpdateListener {
+                phase = it.animatedFraction
+                invalidate()
+            }
+            start()
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        anim?.cancel()
+        anim = null
+        super.onDetachedFromWindow()
+    }
 
     override fun onDraw(c: Canvas) {
         val w = width.toFloat()
         val cx = w / 2f
         val cy = height / 2f
-        val r = w / 2f - 5f * d
+        val breathe = 0.5f + 0.5f * sin(phase * 2f * Math.PI.toFloat())
 
-        fill.shader = LinearGradient(
-            cx - r, cy - r, cx + r, cy + r,
-            intArrayOf(Pal.VIOLET_LIGHT, Pal.VIOLET, Pal.VIOLET_DARK),
-            floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP
+        // cahaya lembut di belakang gambar
+        glow.shader = RadialGradient(
+            cx, cy, w / 2f,
+            intArrayOf(0x00000000, ((0x30 + 0x30 * breathe).toInt() shl 24) or 0x007B3AED, 0x00000000),
+            floatArrayOf(0.55f, 0.82f, 1f), Shader.TileMode.CLAMP
         )
-        fill.setShadowLayer(6f * d, 0f, 2f * d, 0x66000000)
-        c.drawCircle(cx, cy, r, fill)
+        c.drawCircle(cx, cy, w / 2f, glow)
 
-        gloss.shader = RadialGradient(
-            cx - r * 0.35f, cy - r * 0.5f, r * 1.1f,
-            0x59FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP
-        )
-        c.drawCircle(cx, cy, r, gloss)
+        val size = (w - 8f * d) * (1f + 0.02f * breathe)
+        dst.set(cx - size / 2f, cy - size / 2f, cx + size / 2f, cy + size / 2f)
+        if (bmp != null) {
+            c.drawBitmap(bmp, null, dst, paint)
+        } else {
+            paint.color = Pal.VIOLET
+            c.drawCircle(cx, cy, size / 2f, paint)
+        }
 
-        ring.strokeWidth = if (recording) 3f * d else 1.5f * d
-        ring.color = if (recording) Pal.RED else 0x73FFFFFF
-        c.drawCircle(cx, cy, r - ring.strokeWidth / 2f, ring)
-
-        txt.textSize = 17f * d
-        val maxW = r * 1.55f
-        val tw = txt.measureText("Niel")
-        if (tw > maxW) txt.textSize = txt.textSize * maxW / tw
-        val ty = cy - (txt.descent() + txt.ascent()) / 2f
-        c.drawText("Niel", cx, ty, txt)
-
-        c.drawPath(sparklePath(cx + r * 0.74f, cy - r * 0.70f, 6.5f * d, starPath), star)
+        if (recording) {
+            ring.strokeWidth = 3f * d
+            ring.color = ((0x80 + (0x7F * breathe).toInt()) shl 24) or 0x00F43F5E
+            c.drawCircle(cx, cy, size / 2f, ring)
+        }
     }
 }
 
-/* ---------- kartu panel ---------- */
+/* ---------- kartu panel (kaca terang, senada dengan beranda) ---------- */
 
 class PanelCard(ctx: Context, private val cb: Callbacks) : LinearLayout(ctx) {
 
@@ -330,8 +366,13 @@ class PanelCard(ctx: Context, private val cb: Callbacks) : LinearLayout(ctx) {
     }
 
     private val d = ctx.resources.displayMetrics.density
+    private val ink = 0xFF1E1B4B.toInt()
+    private val soft = 0xFF6B6490.toInt()
     private var recGlyph: GlyphView? = null
     private var recLabel: TextView? = null
+    private var recOn = false
+    private var recText = "Stop"
+    private val tiles = ArrayList<View>()
 
     private fun dp(v: Int) = (v * d + 0.5f).toInt()
 
@@ -339,98 +380,146 @@ class PanelCard(ctx: Context, private val cb: Callbacks) : LinearLayout(ctx) {
         orientation = VERTICAL
         setPadding(dp(14), dp(12), dp(14), dp(14))
         background = gradientBg(
-            intArrayOf(0xFF3B1D96.toInt(), 0xFF22105F.toInt()), 24f * d,
-            GradientDrawable.Orientation.TL_BR, dp(1), 0x33FFFFFF
+            intArrayOf(0xF8FFFFFF.toInt(), 0xF2EDE6FF.toInt()), 26f * d,
+            GradientDrawable.Orientation.TL_BR, dp(1), 0xFFE2D8FF.toInt()
         )
+        rebuild()
+    }
 
-        // judul
+    /** Dibangun ulang tiap panel dibuka, supaya perubahan shortcut langsung terlihat. */
+    fun rebuild() {
+        removeAllViews()
+        tiles.clear()
+        recGlyph = null
+        recLabel = null
+        val ctx = context
+
         val header = LinearLayout(ctx).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        header.addView(GlyphView(ctx, GlyphView.Kind.STAR, 0xFFD8C6FF.toInt()),
-            LayoutParams(dp(16), dp(16)).apply { rightMargin = dp(6) })
+        header.addView(ImageView(ctx).apply {
+            setImageResource(R.drawable.niel)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+        }, LayoutParams(dp(30), dp(30)).apply { rightMargin = dp(8) })
         val titles = LinearLayout(ctx).apply { orientation = VERTICAL }
         titles.addView(TextView(ctx).apply {
             text = "Floatee for You"
-            setTextColor(Color.WHITE)
+            setTextColor(ink)
             textSize = 16f
             typeface = displayTypeface()
         })
         titles.addView(TextView(ctx).apply {
             text = "Alat cepat di mana saja"
-            setTextColor(0xB3FFFFFF.toInt())
+            setTextColor(soft)
             textSize = 11f
         })
         header.addView(titles, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-        val chev = FrameLayout(ctx).apply {
-            background = ovalBg(intArrayOf(0x26FFFFFF, 0x26FFFFFF))
-            addView(GlyphView(ctx, GlyphView.Kind.CHEVRON),
-                FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER))
-            setOnClickListener { cb.onCollapse() }
-            pressable()
-        }
-        header.addView(chev, LayoutParams(dp(30), dp(30)))
+        header.addView(roundButton(GlyphView.Kind.CHEVRON) { cb.onCollapse() },
+            LayoutParams(dp(30), dp(30)).apply { rightMargin = dp(6) })
+        header.addView(roundButton(GlyphView.Kind.CLOSE) { cb.onClose() }, LayoutParams(dp(30), dp(30)))
         addView(header, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
-        // kisi 2 + 2 + 3
-        val rows = listOf(tileRow(), tileRow(), tileRow())
-        rows[0].addView(tile(GlyphView.Kind.SHOT, "Screenshot",
-            intArrayOf(0xFF38BDF8.toInt(), 0xFF6366F1.toInt())) { cb.onShot() })
-        rows[0].addView(tile(GlyphView.Kind.REC, "Rekam Layar",
-            intArrayOf(0xFFFB7185.toInt(), 0xFFE11D48.toInt())) { cb.onRecord() })
-        rows[1].addView(tile(GlyphView.Kind.CROP, "Salin Teks",
-            intArrayOf(0xFF34D399.toInt(), 0xFF059669.toInt())) { cb.onCrop() })
-        rows[1].addView(tile(GlyphView.Kind.TRANSLATE, "Terjemah",
-            intArrayOf(0xFFA78BFA.toInt(), 0xFF7C3AED.toInt())) { cb.onTranslate() })
-        rows[2].addView(tile(GlyphView.Kind.WEB, "Browser",
-            intArrayOf(0xFFFBBF24.toInt(), 0xFFF97316.toInt())) { cb.onBrowser() })
-        rows[2].addView(tile(GlyphView.Kind.STAR, Ai.NAME,
-            intArrayOf(0xFF2DD4BF.toInt(), 0xFF0EA5E9.toInt())) { cb.onAi() })
-        rows[2].addView(tile(GlyphView.Kind.CLOSE, "Tutup",
-            intArrayOf(0xFF94A3B8.toInt(), 0xFF475569.toInt())) { cb.onClose() })
-        for ((i, r) in rows.withIndex()) {
-            addView(r, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(if (i == 0) 10 else 8)
-            })
+        val feats = Features.selected(ctx)
+        var row: LinearLayout? = null
+        for ((i, f) in feats.withIndex()) {
+            if (i % 2 == 0) {
+                row = LinearLayout(ctx).apply { orientation = HORIZONTAL }
+                addView(row, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = dp(if (i == 0) 12 else 8)
+                })
+            }
+            row?.addView(tile(f))
+        }
+        if (feats.size % 2 == 1) {
+            row?.addView(View(ctx), LayoutParams(0, 1, 1f).apply { leftMargin = dp(4); rightMargin = dp(4) })
+        }
+        setRecording(recOn, recText)
+    }
+
+    private fun roundButton(kind: GlyphView.Kind, click: () -> Unit): View {
+        val f = FrameLayout(context).apply {
+            background = ovalBg(intArrayOf(0xFFEDE7FF.toInt(), 0xFFE4DAFF.toInt()))
+            setOnClickListener { click() }
+            pressable()
+        }
+        f.addView(GlyphView(context, kind, 0xFF5B2FD1.toInt()),
+            FrameLayout.LayoutParams(dp(16), dp(16), Gravity.CENTER))
+        return f
+    }
+
+    private fun dispatch(id: String) {
+        when (id) {
+            "shot" -> cb.onShot()
+            "rec" -> cb.onRecord()
+            "crop" -> cb.onCrop()
+            "translate" -> cb.onTranslate()
+            "browser" -> cb.onBrowser()
+            "ai" -> cb.onAi()
         }
     }
 
-    private fun tileRow() = LinearLayout(context).apply { orientation = HORIZONTAL }
-
-    private fun tile(kind: GlyphView.Kind, label: String, colors: IntArray, onClick: () -> Unit): View {
+    private fun tile(f: Feature): View {
         val ctx = context
         val box = LinearLayout(ctx).apply {
             orientation = VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             setPadding(dp(4), dp(10), dp(4), dp(10))
-            background = gradientBg(intArrayOf(0x24FFFFFF, 0x14FFFFFF), 16f * d)
-            setOnClickListener { onClick() }
+            background = gradientBg(
+                intArrayOf(0xFFFFFFFF.toInt(), 0xFFF3EEFF.toInt()), 18f * d,
+                GradientDrawable.Orientation.TL_BR, dp(1), 0xFFE6DDFF.toInt()
+            )
+            setOnClickListener { dispatch(f.id) }
             pressable()
         }
-        val iconWrap = FrameLayout(ctx).apply { background = ovalBg(colors) }
-        val glyph = GlyphView(ctx, kind)
-        iconWrap.addView(glyph, FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER))
-        box.addView(iconWrap, LayoutParams(dp(40), dp(40)))
+        val glyph = GlyphView(ctx, f.kind)
+        if (f.usesNiel) {
+            box.addView(ImageView(ctx).apply {
+                setImageResource(R.drawable.niel)
+                scaleType = ImageView.ScaleType.FIT_CENTER
+            }, LayoutParams(dp(42), dp(42)))
+        } else {
+            val iconWrap = FrameLayout(ctx).apply { background = ovalBg(f.colors) }
+            iconWrap.addView(glyph, FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER))
+            box.addView(iconWrap, LayoutParams(dp(40), dp(40)))
+        }
         val tv = TextView(ctx).apply {
-            text = label
-            setTextColor(Color.WHITE)
+            text = f.title
+            setTextColor(ink)
             textSize = 11.5f
+            typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
             maxLines = 1
         }
         box.addView(tv, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
-        if (kind == GlyphView.Kind.REC) {
+        if (f.id == "rec") {
             recGlyph = glyph
             recLabel = tv
         }
         box.layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
             leftMargin = dp(4); rightMargin = dp(4)
         }
+        tiles.add(box)
         return box
     }
 
+    /** Tiap kisi muncul bergantian dari bawah supaya terasa hidup. */
+    fun playIn() {
+        for ((i, t) in tiles.withIndex()) {
+            t.animate().cancel()
+            t.alpha = 0f
+            t.translationY = dp(14).toFloat()
+            t.scaleX = 0.92f
+            t.scaleY = 0.92f
+            t.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f)
+                .setStartDelay(60L + i * 40L).setDuration(260)
+                .setInterpolator(DecelerateInterpolator(1.6f)).start()
+        }
+    }
+
     fun setRecording(on: Boolean, label: String) {
+        recOn = on
+        recText = label
         recGlyph?.changeKind(if (on) GlyphView.Kind.STOP else GlyphView.Kind.REC)
         recLabel?.text = if (on) label else "Rekam Layar"
     }

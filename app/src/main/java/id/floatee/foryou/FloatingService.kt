@@ -63,6 +63,7 @@ class FloatingService : Service(), PanelCard.Callbacks {
     private var attached = false
     private var expanded = false
     private var collapsing = false
+    private var closing = false
     private var side = 1 // 1: gelembung di kanan kartu, -1: di kiri
     private var yBeforeExpand = 0
     private var movedWhileExpanded = false
@@ -75,7 +76,7 @@ class FloatingService : Service(), PanelCard.Callbacks {
     private var pending: (() -> Unit)? = null
 
     private val fade = Runnable {
-        if (!expanded) bubble.animate().alpha(0.55f).setDuration(400).start()
+        if (!expanded && !closing) bubble.animate().alpha(0.72f).setDuration(500).start()
     }
 
     private val ticker = object : Runnable {
@@ -95,7 +96,7 @@ class FloatingService : Service(), PanelCard.Callbacks {
         super.onCreate()
         instance = this
         d = resources.displayMetrics.density
-        bubbleSize = (56 * d).toInt()
+        bubbleSize = (60 * d).toInt()
         cardW = (252 * d).toInt()
         gap = (8 * d).toInt()
         margin = (6 * d).toInt()
@@ -116,7 +117,7 @@ class FloatingService : Service(), PanelCard.Callbacks {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) stopSelf()
+        if (intent?.action == ACTION_STOP) closeAnimated()
         return START_NOT_STICKY
     }
 
@@ -242,7 +243,7 @@ class FloatingService : Service(), PanelCard.Callbacks {
     }
 
     private fun attachPanel() {
-        if (attached) return
+        if (attached || closing) return
         try {
             wm.addView(root, lp)
             attached = true
@@ -270,8 +271,9 @@ class FloatingService : Service(), PanelCard.Callbacks {
         screen = U.realSize(this)
         handler.removeCallbacks(fade)
         bubble.animate().cancel()
-        bubble.alpha = 1f
+        bubble.animate().alpha(1f).setDuration(120).start()
         posAnim?.cancel()
+        card.rebuild()
 
         yBeforeExpand = lp.y
         movedWhileExpanded = false
@@ -293,7 +295,8 @@ class FloatingService : Service(), PanelCard.Callbacks {
         card.visibility = View.VISIBLE
         pushLayout()
         card.animate().alpha(1f).scaleX(1f).scaleY(1f)
-            .setDuration(230).setInterpolator(OvershootInterpolator(0.9f)).start()
+            .setDuration(260).setInterpolator(OvershootInterpolator(0.9f)).start()
+        card.playIn()
     }
 
     private fun collapse(after: (() -> Unit)? = null) {
@@ -364,7 +367,28 @@ class FloatingService : Service(), PanelCard.Callbacks {
     override fun onCollapse() = collapse()
 
     override fun onClose() {
-        stopSelf()
+        closeAnimated()
+    }
+
+    /** Menutup panel dengan memudar dulu, supaya gelembung tidak berkedip atau tertinggal di layar. */
+    private fun closeAnimated() {
+        if (closing) return
+        closing = true
+        handler.removeCallbacks(fade)
+        posAnim?.cancel()
+        val go = {
+            if (!attached) {
+                stopSelf()
+            } else {
+                root.animate().cancel()
+                root.animate().alpha(0f).scaleX(0.75f).scaleY(0.75f).setDuration(180)
+                    .withEndAction {
+                        detachPanel()
+                        stopSelf()
+                    }.start()
+            }
+        }
+        if (expanded) collapse { go() } else go()
     }
 
     /** Saat merekam lewat MediaProjection, permukaannya dipakai perekam, jadi tangkap lewat jalur itu tidak bisa. */
@@ -407,7 +431,7 @@ class FloatingService : Service(), PanelCard.Callbacks {
     }
 
     private fun openAi() {
-        val w = aiChat ?: AiChatWindow(ui, wm) { copyText(it) }.also { aiChat = it }
+        val w = aiChat ?: AiChatWindow(ui, wm, { copyText(it) }, { q -> searchImages(q) }).also { aiChat = it }
         try {
             w.show()
         } catch (e: Exception) {
@@ -561,6 +585,16 @@ class FloatingService : Service(), PanelCard.Callbacks {
 
     /* ---------- browser ---------- */
 
+    private fun searchImages(query: String) {
+        aiChat?.hide()
+        val b = browser ?: BrowserWindow(ui, wm).also { browser = it }
+        try {
+            b.searchImages(query)
+        } catch (e: Exception) {
+            U.toast(this, "Tidak bisa membuka pencarian gambar")
+        }
+    }
+
     private fun openBrowser() {
         val b = browser ?: BrowserWindow(ui, wm).also { browser = it }
         try {
@@ -600,17 +634,19 @@ class FloatingService : Service(), PanelCard.Callbacks {
 
     override fun onDestroy() {
         instance = null
+        closing = true
         handler.removeCallbacksAndMessages(null)
         posAnim?.cancel()
+        try { root.animate().cancel() } catch (_: Exception) {}
+        detachPanel()
         CaptureService.onReady = null
         CaptureService.onEnded = null
         CaptureService.onRecordingChanged = null
-        crop?.dismiss()
-        result?.dismiss()
-        browser?.close()
-        aiChat?.close()
-        detachPanel()
-        stopService(Intent(this, CaptureService::class.java))
+        try { crop?.dismiss() } catch (_: Exception) {}
+        try { result?.dismiss() } catch (_: Exception) {}
+        try { browser?.close() } catch (_: Exception) {}
+        try { aiChat?.close() } catch (_: Exception) {}
+        try { stopService(Intent(this, CaptureService::class.java)) } catch (_: Exception) {}
         super.onDestroy()
     }
 }

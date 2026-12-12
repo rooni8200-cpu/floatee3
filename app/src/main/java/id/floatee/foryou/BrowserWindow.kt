@@ -91,6 +91,12 @@ class BrowserWindow(
         web?.loadUrl("https://www.google.com/search?q=" + URLEncoder.encode(q, "UTF-8"))
     }
 
+    fun searchImages(text: String) {
+        val q = text.replace(Regex("\\s+"), " ").trim().take(300)
+        show()
+        web?.loadUrl("https://www.google.com/search?tbm=isch&q=" + URLEncoder.encode(q, "UTF-8"))
+    }
+
     private fun go() {
         val t = urlField?.text?.toString()?.trim().orEmpty()
         if (t.isEmpty()) return
