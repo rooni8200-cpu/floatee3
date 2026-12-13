@@ -302,25 +302,8 @@ class MainActivity : Activity() {
         return header
     }
 
-    private fun squircle(f: Feature, size: Int): View {
-        val box = FrameLayout(this).apply {
-            background = gradientBg(
-                intArrayOf(0xFFFFFFFF.toInt(), 0xFFEFE9FF.toInt()), size * 0.30f * d,
-                GradientDrawable.Orientation.TL_BR, dp(1), 0xCCFFFFFF.toInt()
-            )
-            elevation = 3f * d
-        }
-        if (f.usesNiel) {
-            box.addView(ImageView(this).apply {
-                setImageResource(R.drawable.niel)
-                scaleType = ImageView.ScaleType.FIT_CENTER
-            }, FrameLayout.LayoutParams(dp(size - 14), dp(size - 14), Gravity.CENTER))
-        } else {
-            box.addView(GlyphView(this, f.kind, f.colors[1]),
-                FrameLayout.LayoutParams(dp((size * 0.52f).toInt()), dp((size * 0.52f).toInt()), Gravity.CENTER))
-        }
-        return box
-    }
+    private fun squircle(f: Feature, size: Int): View =
+        featureIcon(this, f, dp(size)).apply { elevation = 2f * d }
 
     private fun buildFeatures(): View {
         val card = LinearLayout(this).apply {
@@ -467,7 +450,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(14), dp(12), dp(12), dp(12))
-            background = glass(26f)
+            background = GlassDrawable(26f * d, 0xCCF1EAFF.toInt(), 0xA6D9CBFF.toInt(), 1.2f * d, 0x558B5CF6)
         }
         heroBadge = FrameLayout(this).apply {
             background = ovalBg(intArrayOf(0xFF8B5CF6.toInt(), 0xFF5B2FD1.toInt()))
@@ -501,7 +484,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
             setPadding(dp(14), 0, dp(16), 0)
-            elevation = 6f * d
+            elevation = 4f * d
             setOnClickListener { onStartStop() }
             pressable()
         }
@@ -621,9 +604,8 @@ class MainActivity : Activity() {
             heroSub.text = "Ketuk bubble Niel."
             startLabel.text = "Hentikan"
             startGlyph.changeKind(GlyphView.Kind.CLOSE)
-            startBtn.background = gradientBg(
-                intArrayOf(0xFFFB7185.toInt(), 0xFFE11D48.toInt()), 26f * d, GradientDrawable.Orientation.LEFT_RIGHT
-            )
+            startBtn.background = GlassDrawable(
+                25f * d, 0xE6FB7185.toInt(), 0xE6E11D48.toInt(), 1.2f * d, 0x55FFFFFF)
             heroBadge.background = ovalBg(intArrayOf(0xFF34D399.toInt(), 0xFF059669.toInt()))
         } else {
             if (overlay) {
@@ -637,9 +619,8 @@ class MainActivity : Activity() {
             }
             startLabel.text = "Mulai Floatee"
             startGlyph.changeKind(GlyphView.Kind.PLAY)
-            startBtn.background = gradientBg(
-                intArrayOf(0xFF8B5CF6.toInt(), 0xFF5B2FD1.toInt()), 26f * d, GradientDrawable.Orientation.LEFT_RIGHT
-            )
+            startBtn.background = GlassDrawable(
+                25f * d, 0xE6B08CFF.toInt(), 0xE65B2FD1.toInt(), 1.2f * d, 0x55FFFFFF)
         }
     }
 

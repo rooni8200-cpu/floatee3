@@ -293,7 +293,8 @@ class GlassDrawable(
     private val radius: Float,
     private val topColor: Int,
     private val bottomColor: Int,
-    private val borderPx: Float
+    private val borderPx: Float,
+    private val glowColor: Int = 0x26A78BFA
 ) : Drawable() {
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val sheen = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -321,7 +322,7 @@ class GlassDrawable(
         rect.inset(bw / 2f, bw / 2f)
         c.drawRoundRect(rect, radius - bw / 2f, radius - bw / 2f, edge)
         glow.strokeWidth = bw * 2f
-        glow.color = 0x26A78BFA
+        glow.color = glowColor
         rect.inset(bw * 1.5f, bw * 1.5f)
         c.drawRoundRect(rect, max(0f, radius - bw * 2f), max(0f, radius - bw * 2f), glow)
     }
@@ -332,7 +333,7 @@ class GlassDrawable(
     override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
 }
 
-/* ---------- gelembung "Niel" (gambar) ---------- */
+/* ---------- gelembung Niel (kaca ungu + bintang) ---------- */
 
 class BubbleView(ctx: Context) : View(ctx) {
     var recording: Boolean = false
@@ -343,12 +344,17 @@ class BubbleView(ctx: Context) : View(ctx) {
 
     private val d = ctx.resources.displayMetrics.density
     private val bmp: Bitmap? = try {
-        BitmapFactory.decodeResource(ctx.resources, R.drawable.niel)
+        BitmapFactory.decodeResource(ctx.resources, R.drawable.niel_star)
     } catch (e: Throwable) {
         null
     }
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+        colorFilter = android.graphics.PorterDuffColorFilter(0xFFFFFFFF.toInt(), android.graphics.PorterDuff.Mode.SRC_IN)
+    }
     private val glow = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val body = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val sheen = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val dst = RectF()
     private var phase = 0f
@@ -380,30 +386,67 @@ class BubbleView(ctx: Context) : View(ctx) {
         val cx = w / 2f
         val cy = height / 2f
         val breathe = 0.5f + 0.5f * sin(phase * 2f * Math.PI.toFloat())
+        val r = w / 2f - 5f * d
 
-        // cahaya lembut di belakang gambar
+        // cahaya ungu halus di tepi
         glow.shader = RadialGradient(
             cx, cy, w / 2f,
-            intArrayOf(0x00000000, ((0x30 + 0x30 * breathe).toInt() shl 24) or 0x007B3AED, 0x00000000),
-            floatArrayOf(0.55f, 0.82f, 1f), Shader.TileMode.CLAMP
+            intArrayOf(0x00000000, ((0x28 + 0x30 * breathe).toInt() shl 24) or 0x007C3AED, 0x00000000),
+            floatArrayOf(0.62f, 0.86f, 1f), Shader.TileMode.CLAMP
         )
         c.drawCircle(cx, cy, w / 2f, glow)
 
-        val size = (w - 8f * d) * (1f + 0.02f * breathe)
+        // badan kaca: gradasi ungu tembus pandang
+        body.shader = LinearGradient(
+            cx - r, cy - r, cx + r, cy + r,
+            0xE6B79CFF.toInt(), 0xE65B2FD1.toInt(), Shader.TileMode.CLAMP
+        )
+        c.drawCircle(cx, cy, r, body)
+
+        // kilau kaca di bagian atas
+        sheen.shader = LinearGradient(
+            cx, cy - r, cx, cy + r * 0.2f, 0x77FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP
+        )
+        dst.set(cx - r * 0.82f, cy - r * 0.94f, cx + r * 0.82f, cy + r * 0.12f)
+        c.drawOval(dst, sheen)
+
+        // tepi putih tipis + cincin cahaya dalam
+        edge.strokeWidth = 1.3f * d
+        edge.color = 0xCCFFFFFF.toInt()
+        c.drawCircle(cx, cy, r - 0.65f * d, edge)
+        edge.strokeWidth = 2.2f * d
+        edge.color = 0x22FFFFFF
+        c.drawCircle(cx, cy, r - 2.4f * d, edge)
+
+        // simbol bintang Niel
+        val size = r * 1.34f * (1f + 0.03f * breathe)
         dst.set(cx - size / 2f, cy - size / 2f, cx + size / 2f, cy + size / 2f)
-        if (bmp != null) {
-            c.drawBitmap(bmp, null, dst, paint)
-        } else {
-            paint.color = Pal.VIOLET
-            c.drawCircle(cx, cy, size / 2f, paint)
-        }
+        if (bmp != null) c.drawBitmap(bmp, null, dst, paint)
 
         if (recording) {
             ring.strokeWidth = 3f * d
             ring.color = ((0x80 + (0x7F * breathe).toInt()) shl 24) or 0x00F43F5E
-            c.drawCircle(cx, cy, size / 2f, ring)
+            c.drawCircle(cx, cy, r, ring)
         }
     }
+}
+
+/* ---------- ikon fitur: satu gaya untuk beranda dan panel ---------- */
+
+fun featureIcon(ctx: Context, f: Feature, sizePx: Int): View {
+    val box = FrameLayout(ctx).apply {
+        background = GlassDrawable(sizePx * 0.30f, 0xF2FFFFFF.toInt(), 0xB3EDE5FF.toInt(), max(1f, sizePx / 46f))
+    }
+    if (f.usesNiel) {
+        box.addView(ImageView(ctx).apply {
+            setImageResource(R.drawable.niel_star)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+        }, FrameLayout.LayoutParams((sizePx * 0.66f).toInt(), (sizePx * 0.66f).toInt(), Gravity.CENTER))
+    } else {
+        box.addView(GlyphView(ctx, f.kind, f.colors[1]),
+            FrameLayout.LayoutParams((sizePx * 0.52f).toInt(), (sizePx * 0.52f).toInt(), Gravity.CENTER))
+    }
+    return box
 }
 
 /* ---------- kartu panel (kaca terang, senada dengan beranda) ---------- */
@@ -435,8 +478,16 @@ class PanelCard(ctx: Context, private val cb: Callbacks) : LinearLayout(ctx) {
     init {
         orientation = VERTICAL
         setPadding(dp(14), dp(12), dp(14), dp(14))
-        background = GlassDrawable(26f * d, 0xB8F1EAFF.toInt(), 0xA3D9CBFF.toInt(), 1.2f * d)
+        applyBlur(false)
         rebuild()
+    }
+
+    /** Dengan blur nyata di belakang jendela, isi kaca dibuat lebih tipis dan lebih ungu. */
+    fun applyBlur(real: Boolean) {
+        background = if (real)
+            GlassDrawable(24f * d, 0x72E6DAFF, 0x66B99CF5, 1.2f * d, 0x558B5CF6)
+        else
+            GlassDrawable(24f * d, 0xC4E9DFFF.toInt(), 0xB8C9B5FA.toInt(), 1.2f * d, 0x558B5CF6)
     }
 
     /** Dibangun ulang tiap panel dibuka, supaya perubahan shortcut langsung terlihat. */
@@ -451,10 +502,14 @@ class PanelCard(ctx: Context, private val cb: Callbacks) : LinearLayout(ctx) {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        header.addView(ImageView(ctx).apply {
-            setImageResource(R.drawable.niel)
-            scaleType = ImageView.ScaleType.FIT_CENTER
-        }, LayoutParams(dp(30), dp(30)).apply { rightMargin = dp(8) })
+        header.addView(FrameLayout(ctx).apply {
+            background = GlassDrawable(10f * d, 0xCCB79CFF.toInt(), 0xCC5B2FD1.toInt(), 1f * d)
+            addView(ImageView(ctx).apply {
+                setImageResource(R.drawable.niel_star)
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                setColorFilter(android.graphics.PorterDuffColorFilter(0xFFFFFFFF.toInt(), android.graphics.PorterDuff.Mode.SRC_IN))
+            }, FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER))
+        }, LayoutParams(dp(32), dp(32)).apply { rightMargin = dp(8) })
         val titles = LinearLayout(ctx).apply { orientation = VERTICAL }
         titles.addView(TextView(ctx).apply {
             text = "Floatee for You"
@@ -522,17 +577,19 @@ class PanelCard(ctx: Context, private val cb: Callbacks) : LinearLayout(ctx) {
             setOnClickListener { dispatch(f.id) }
             pressable()
         }
-        val glyph = GlyphView(ctx, f.kind)
-        if (f.usesNiel) {
-            box.addView(ImageView(ctx).apply {
-                setImageResource(R.drawable.niel)
-                scaleType = ImageView.ScaleType.FIT_CENTER
-            }, LayoutParams(dp(42), dp(42)))
-        } else {
-            val iconWrap = FrameLayout(ctx).apply { background = ovalBg(f.colors) }
-            iconWrap.addView(glyph, FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER))
-            box.addView(iconWrap, LayoutParams(dp(40), dp(40)))
+        val glyph = GlyphView(ctx, f.kind, f.colors[1])
+        val icon = FrameLayout(ctx).apply {
+            background = GlassDrawable(dp(12).toFloat(), 0xF2FFFFFF.toInt(), 0xB3EDE5FF.toInt(), 1f * d)
         }
+        if (f.usesNiel) {
+            icon.addView(ImageView(ctx).apply {
+                setImageResource(R.drawable.niel_star)
+                scaleType = ImageView.ScaleType.FIT_CENTER
+            }, FrameLayout.LayoutParams(dp(30), dp(30), Gravity.CENTER))
+        } else {
+            icon.addView(glyph, FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
+        }
+        box.addView(icon, LayoutParams(dp(42), dp(42)))
         val tv = TextView(ctx).apply {
             text = f.title
             setTextColor(ink)

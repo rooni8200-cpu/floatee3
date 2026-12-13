@@ -29,7 +29,17 @@ fun overlayParams(w: Int, h: Int, flags: Int): WindowManager.LayoutParams =
         WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
         flags or WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
         PixelFormat.TRANSLUCENT
-    ).apply { gravity = Gravity.TOP or Gravity.START }
+    ).apply {
+        gravity = Gravity.TOP or Gravity.START
+        // Matikan animasi jendela bawaan sistem (geser/pudar dari tepi) yang membuat
+        // panel tampak berkedip; animasi kita sendiri yang dipakai.
+        windowAnimations = R.style.NoWinAnim
+        try {
+            val f = WindowManager.LayoutParams::class.java.getField("privateFlags")
+            f.setInt(this, f.getInt(this) or 0x40) // PRIVATE_FLAG_NO_MOVE_ANIMATION
+        } catch (_: Throwable) {
+        }
+    }
 
 /* ====================================================================== */
 /*  Pemilih area teks (di atas screenshot yang dibekukan)                  */

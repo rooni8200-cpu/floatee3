@@ -31,9 +31,9 @@ object Features {
             intArrayOf(0xFFFBBF24.toInt(), 0xFFF97316.toInt()),
             "Geser jendela lewat judulnya, ubah ukuran lewat sudut kanan bawah. Tombol − menyembunyikan, X menutup."),
         Feature("ai", Ai.NAME, "Ngobrol, jelasin, ringkas, cari gambar.", GlyphView.Kind.AI,
-            intArrayOf(0xFF8B5CF6.toInt(), 0xFF0EA5E9.toInt()),
+            intArrayOf(0xFF8B5CF6.toInt(), 0xFF6D28D9.toInt()),
             "Ketuk Niel, lalu pilih " + Ai.NAME + " untuk ngobrol. Di jendela hasil teks ada tombol Jelaskan, Ringkas, dan Perbaiki. " +
-                "Tombol gambar di kolom chat membuka pencarian gambar. Isi kunci gratis dulu di roda gigi, Kunci AI (Groq: console.groq.com, awalan gsk_).")
+                "Tombol gambar di kolom chat membuka pencarian gambar. Isi kunci gratis dulu di roda gigi, Kunci AI (Groq: console.groq.com, awalan gsk_).", true)
     )
 
     fun byId(id: String): Feature? = all.firstOrNull { it.id == id }

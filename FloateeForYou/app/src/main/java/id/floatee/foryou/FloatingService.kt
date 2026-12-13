@@ -282,6 +282,25 @@ class FloatingService : Service(), PanelCard.Callbacks {
         if (expanded) collapse() else expand()
     }
 
+    /** Blur nyata di belakang panel (Android 12+), bila sistem mengaktifkannya; kalau tidak, isi kaca lebih pekat. */
+    private fun applyBlur() {
+        var real = false
+        if (Build.VERSION.SDK_INT >= 31) {
+            try {
+                if (wm.isCrossWindowBlurEnabled) {
+                    cardLp.flags = cardLp.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
+                    cardLp.blurBehindRadius = (26 * resources.displayMetrics.density).toInt()
+                    real = true
+                }
+            } catch (_: Throwable) {
+            }
+        }
+        if (!real) {
+            cardLp.flags = cardLp.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv()
+        }
+        card.applyBlur(real)
+    }
+
     private fun expand() {
         if (expanded || collapsing || closing || !attached) return
         screen = U.realSize(this)
@@ -290,6 +309,7 @@ class FloatingService : Service(), PanelCard.Callbacks {
         bubble.animate().alpha(1f).setDuration(120).start()
         posAnim?.cancel()
         card.rebuild()
+        applyBlur()
         val h = measureCard()
         cardAbove = lp.y + bubbleSize + gap + h > screen.y && lp.y - gap - h >= 0
         positionCard()

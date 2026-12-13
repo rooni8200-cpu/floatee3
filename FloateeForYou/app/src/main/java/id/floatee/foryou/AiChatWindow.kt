@@ -349,7 +349,7 @@ class AiChatWindow(
             setPadding(dp(12), 0, dp(10), 0)
         }
         header.addView(ImageView(ctx).apply {
-            setImageResource(R.drawable.niel)
+            setImageResource(R.drawable.niel_star)
             scaleType = ImageView.ScaleType.FIT_CENTER
         }, LinearLayout.LayoutParams(dp(28), dp(28)).apply { rightMargin = dp(8) })
         val titles = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
